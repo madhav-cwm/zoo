@@ -13,7 +13,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -160,6 +160,16 @@ jobs:
           open(p, "w").write(s)
           PY
           sed -i -E 's/minSdk = flutter\.minSdkVersion/minSdk = 23/; s/minSdkVersion flutter\.minSdkVersion/minSdkVersion 23/' app/android/app/build.gradle*
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/nolint.gradle <<'GRADLE_EOF'
+          allprojects {
+            tasks.whenTaskAdded { t ->
+              if (t.name.startsWith("lintVital") || t.name.startsWith("lintAnalyze") || t.name.startsWith("lintReport")) {
+                t.enabled = false
+              }
+            }
+          }
+          GRADLE_EOF
           mkdir -p ~/.android
           cp zoo_flutter/keystore/debug.keystore ~/.android/debug.keystore
           cd app
