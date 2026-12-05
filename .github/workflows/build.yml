@@ -1,186 +1,40 @@
-name: Build Zoo APK
+name: Build Zoo Admin APK
+
 on:
-  workflow_dispatch:
   push:
-    branches: [main]
-permissions:
-  contents: write
+    branches: [main, master]
+  workflow_dispatch: {}
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: '17'
+
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-      - name: Build APK
-        run: |
-          unzip -q zoo_admin.zip
-          flutter create --org com.cwm --project-name zoosocial --platforms android app
-          cp -r zoo_flutter/project/lib/* app/lib/
-          cp zoo_flutter/project/pubspec.yaml app/pubspec.yaml
-          mkdir -p app/assets
-          cp zoo_flutter/project/assets/* app/assets/
-          rm -rf app/test
-          # ---- FIX: remove flutter_ringtone_player (Android 33 error), use built-in Ringer ----
-          cat > app/lib/services/ringer.dart <<'RINGER_EOF'
-          import 'dart:async';
-          import 'dart:io';
-          import 'dart:math';
-          import 'dart:typed_data';
+          cache: true
 
-          import 'package:flutter/services.dart';
-          import 'package:just_audio/just_audio.dart';
-          import 'package:path_provider/path_provider.dart';
+      # android/ folder repo me nahi hai, isliye yahan generate hota hai
+      - name: Generate Android platform files
+        run: flutter create --platforms=android --org com.cwm --project-name zoo_admin .
 
-          /// Ringtone (incoming) and ringback (outgoing) generated in code,
-          /// so no extra plugin or sound file is needed.
-          class Ringer {
-            static AudioPlayer? _player;
-            static Timer? _vib;
+      - name: Install packages
+        run: flutter pub get
 
-            static Uint8List _wav(List<double> freqs, double on, double total) {
-              const rate = 8000;
-              final n = (rate * total).round();
-              final data = ByteData(44 + n * 2);
-              void str(int o, String s) {
-                for (var i = 0; i < s.length; i++) {
-                  data.setUint8(o + i, s.codeUnitAt(i));
-                }
-              }
+      - name: Build release APK
+        run: flutter build apk --release
 
-              str(0, 'RIFF');
-              data.setUint32(4, 36 + n * 2, Endian.little);
-              str(8, 'WAVEfmt ');
-              data.setUint32(16, 16, Endian.little);
-              data.setUint16(20, 1, Endian.little);
-              data.setUint16(22, 1, Endian.little);
-              data.setUint32(24, rate, Endian.little);
-              data.setUint32(28, rate * 2, Endian.little);
-              data.setUint16(32, 2, Endian.little);
-              data.setUint16(34, 16, Endian.little);
-              str(36, 'data');
-              data.setUint32(40, n * 2, Endian.little);
-              for (var i = 0; i < n; i++) {
-                final t = i / rate;
-                double v = 0;
-                if (t < on) {
-                  for (final f in freqs) {
-                    v += sin(2 * pi * f * t);
-                  }
-                  v = v / freqs.length * 0.6;
-                  // short fade in/out to avoid clicks
-                  if (t < 0.02) v *= t / 0.02;
-                  if (t > on - 0.02) v *= (on - t) / 0.02;
-                }
-                data.setInt16(44 + i * 2, (v * 32767).round(), Endian.little);
-              }
-              return data.buffer.asUint8List();
-            }
-
-            static Future<void> start({required bool incoming}) async {
-              await stop();
-              try {
-                final dir = await getTemporaryDirectory();
-                final file = File('${dir.path}/zoo_${incoming ? 'ring' : 'ringback'}.wav');
-                if (!await file.exists()) {
-                  final bytes = incoming ? _wav([440, 480], 1.2, 3.0) : _wav([425], 1.0, 4.0);
-                  await file.writeAsBytes(bytes, flush: true);
-                }
-                final p = AudioPlayer();
-                _player = p;
-                await p.setFilePath(file.path);
-                await p.setLoopMode(LoopMode.one);
-                await p.setVolume(incoming ? 1.0 : 0.5);
-                unawaited(p.play());
-                if (incoming) {
-                  HapticFeedback.vibrate();
-                  _vib = Timer.periodic(const Duration(milliseconds: 3000), (_) => HapticFeedback.vibrate());
-                }
-              } catch (_) {}
-            }
-
-            static Future<void> stop() async {
-              _vib?.cancel();
-              _vib = null;
-              final p = _player;
-              _player = null;
-              if (p != null) {
-                try {
-                  await p.stop();
-                  await p.dispose();
-                } catch (_) {}
-              }
-            }
-          }
-          RINGER_EOF
-          python3 - <<'PY2'
-          import re
-          p = "app/lib/services/call_service.dart"
-          s = open(p).read()
-          s = s.replace("import 'package:flutter_ringtone_player/flutter_ringtone_player.dart';\n", "")
-          if "import 'ringer.dart';" not in s:
-              s = s.replace("import 'db.dart';", "import 'db.dart';\nimport 'ringer.dart';", 1)
-          s = s.replace("FlutterRingtonePlayer().stop();", "Ringer.stop();")
-          if "void _playRingtone() {" in s:
-              a = s.index("  void _playRingtone() {")
-              b = s.index("  void _openScreen()")
-              s = s[:a] + "  void _playRingtone() => Ringer.start(incoming: true);\n\n  void _playRingback() => Ringer.start(incoming: false);\n\n" + s[b:]
-          open(p, "w").write(s)
-          q = "app/pubspec.yaml"
-          t = open(q).read()
-          t = re.sub(r"^\s*flutter_ringtone_player:.*\n", "", t, flags=re.M)
-          open(q, "w").write(t)
-          PY2
-          # ---- Android manifest: permissions for internet, calls, mic, camera ----
-          python3 - <<'PY'
-          import re
-          p = "app/android/app/src/main/AndroidManifest.xml"
-          s = open(p).read()
-          perms = """
-              <uses-permission android:name="android.permission.INTERNET"/>
-              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
-              <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE"/>
-              <uses-permission android:name="android.permission.CAMERA"/>
-              <uses-permission android:name="android.permission.RECORD_AUDIO"/>
-              <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
-              <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30"/>
-              <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
-              <uses-permission android:name="android.permission.WAKE_LOCK"/>
-              <uses-permission android:name="android.permission.VIBRATE"/>
-              <uses-feature android:name="android.hardware.camera" android:required="false"/>
-              <uses-feature android:name="android.hardware.microphone" android:required="false"/>
-              """
-          s = s.replace("<application", perms + "<application", 1)
-          s = re.sub(r'android:label="[^"]*"', 'android:label="Zoo"', s, count=1)
-          open(p, "w").write(s)
-          PY
-          sed -i -E 's/minSdk = flutter\.minSdkVersion/minSdk = 23/; s/minSdkVersion flutter\.minSdkVersion/minSdkVersion 23/' app/android/app/build.gradle*
-          # ---- Zoo: PRO icon + notifications (android patch) ----
-          python3 zoo_flutter/tool/apply_android_patch.py app/android
-          mkdir -p ~/.gradle/init.d
-          cat > ~/.gradle/init.d/nolint.gradle <<'GRADLE_EOF'
-          allprojects {
-            tasks.whenTaskAdded { t ->
-              if (t.name.startsWith("lintVital") || t.name.startsWith("lintAnalyze") || t.name.startsWith("lintReport")) {
-                t.enabled = false
-              }
-            }
-          }
-          GRADLE_EOF
-          mkdir -p ~/.android
-          cp zoo_flutter/keystore/debug.keystore ~/.android/debug.keystore
-          cd app
-          flutter pub get
-          dart run flutter_launcher_icons
-          flutter build apk --release --no-shrink
-          cp build/app/outputs/flutter-apk/app-release.apk ../Zoo.apk
-      - uses: softprops/action-gh-release@v2
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
         with:
-          tag_name: build-${{ github.run_number }}
-          name: Zoo APK build ${{ github.run_number }}
-          files: Zoo.apk
+          name: zoo-admin-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 30
