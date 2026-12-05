@@ -19,7 +19,7 @@ jobs:
           channel: stable
       - name: Build APK
         run: |
-          unzip -q zoo_flutter_pro_calling.zip
+          unzip -q zoo_flutter_pro_calling_v3.zip
           flutter create --org com.cwm --project-name zoosocial --platforms android app
           cp -r zoo_flutter/project/lib/* app/lib/
           cp zoo_flutter/project/pubspec.yaml app/pubspec.yaml
@@ -160,6 +160,8 @@ jobs:
           open(p, "w").write(s)
           PY
           sed -i -E 's/minSdk = flutter\.minSdkVersion/minSdk = 23/; s/minSdkVersion flutter\.minSdkVersion/minSdkVersion 23/' app/android/app/build.gradle*
+          # ---- Zoo: PRO icon + notifications (android patch) ----
+          python3 zoo_flutter/tool/apply_android_patch.py app/android
           mkdir -p ~/.gradle/init.d
           cat > ~/.gradle/init.d/nolint.gradle <<'GRADLE_EOF'
           allprojects {
