@@ -19,7 +19,7 @@ jobs:
           channel: stable
       - name: Build APK
         run: |
-          unzip -q zoo_flutter_pro_calling.zip
+          unzip -q zoo_admin.zip
           flutter create --org com.cwm --project-name zoosocial --platforms android app
           cp -r zoo_flutter/project/lib/* app/lib/
           cp zoo_flutter/project/pubspec.yaml app/pubspec.yaml
