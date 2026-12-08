@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "34401656622",
+    "firebase_url": "https://zoo--cwm-default-rtdb.firebaseio.com",
+    "project_id": "zoo--cwm",
+    "storage_bucket": "zoo--cwm.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:34401656622:android:46b2e385e6f5d7947824bf",
+        "android_client_info": {
+          "package_name": "com.cwm.zoosocial"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "34401656622-g45fh11ienmvj8jn7a4bd86b7n9vg1v9.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.cwm.zoosocial",
+            "certificate_hash": "06803e363ef3b592d72fc1db7f3e38d7be3f38bf"
+          }
+        },
+        {
+          "client_id": "34401656622-de1n9d6c6k09rr200fpi3mi5i7cig886.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyChnitStg9w4tMrDkkfqjnj58lSB2b68pU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "34401656622-de1n9d6c6k09rr200fpi3mi5i7cig886.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
