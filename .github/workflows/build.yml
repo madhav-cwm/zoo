@@ -1,11 +1,11 @@
-name: Build Zoo Admin APK
+name: Build Zoo APK
 on:
   workflow_dispatch:
   push:
     branches: [main]
     paths:
-      - "zoo_admin_panel.zip"
-      - ".github/workflows/build_admin.yml"
+      - "Zoo_PRO_v3.zip"
+      - ".github/workflows/build.yml"
 permissions:
   contents: write
 jobs:
@@ -20,22 +20,19 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-      - name: Build Admin APK
+      - name: Build Zoo APK
         run: |
-          unzip -q zoo_admin_panel.zip
-          flutter create --org com.cwm --project-name zooadmin --platforms android admin_app
-          cp -r zoo_admin/lib/* admin_app/lib/
-          cp zoo_admin/pubspec.yaml admin_app/pubspec.yaml
-          rm -rf admin_app/test
-          python3 - <<'PY'
-          import re
-          p = "admin_app/android/app/src/main/AndroidManifest.xml"
-          s = open(p).read()
-          s = s.replace("<application", '<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>\n    <application', 1)
-          s = re.sub(r'android:label="[^"]*"', 'android:label="Zoo Admin"', s, count=1)
-          open(p, "w").write(s)
-          PY
-          sed -i -E 's/minSdk = flutter\.minSdkVersion/minSdk = 23/; s/minSdkVersion flutter\.minSdkVersion/minSdkVersion 23/' admin_app/android/app/build.gradle*
+          unzip -q Zoo_PRO_v3.zip
+          mkdir -p ~/.android
+          cp zoo_flutter/keystore/debug.keystore ~/.android/debug.keystore
+          flutter create --org com.cwm --project-name zoosocial --platforms android zoo_app
+          cp -r zoo_flutter/project/lib/* zoo_app/lib/
+          cp -r zoo_flutter/project/assets zoo_app/assets
+          cp zoo_flutter/project/pubspec.yaml zoo_app/pubspec.yaml
+          rm -rf zoo_app/test
+          python3 zoo_flutter/tool/apply_android_patch.py zoo_app/android
+          if [ -f google-services.json ]; then cp google-services.json zoo_app/android/app/google-services.json; fi
+          sed -i -E 's/minSdk = flutter\.minSdkVersion/minSdk = 23/; s/minSdkVersion flutter\.minSdkVersion/minSdkVersion 23/' zoo_app/android/app/build.gradle*
           mkdir -p ~/.gradle/init.d
           cat > ~/.gradle/init.d/nolint.gradle <<'GRADLE_EOF'
           allprojects {
@@ -46,12 +43,13 @@ jobs:
             }
           }
           GRADLE_EOF
-          cd admin_app
+          cd zoo_app
           flutter pub get
+          dart run flutter_launcher_icons
           flutter build apk --release --no-shrink
-          cp build/app/outputs/flutter-apk/app-release.apk ../ZooAdmin.apk
+          cp build/app/outputs/flutter-apk/app-release.apk ../Zoo.apk
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: admin-${{ github.run_number }}
-          name: Zoo Admin APK ${{ github.run_number }}
-          files: ZooAdmin.apk
+          tag_name: zoo-${{ github.run_number }}
+          name: Zoo APK ${{ github.run_number }}
+          files: Zoo.apk
