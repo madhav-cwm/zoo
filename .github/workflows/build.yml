@@ -1,55 +1,188 @@
+
 name: Build Zoo APK
+
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches:
+      - main
     paths:
       - "Zoo_PRO_v3.zip"
       - ".github/workflows/build.yml"
+
 permissions:
   contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      # 1. Checkout repository
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      # 2. Setup Java
+      - name: Setup Java
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
-      - uses: subosito/flutter-action@v2
+          cache: gradle
+
+      # 3. Setup Flutter
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
         with:
           channel: stable
-      - name: Build Zoo APK
+          cache: true
+
+      # 4. Verify Environment
+      - name: Check Build Environment
+        run: |
+          flutter --version
+          dart --version
+          java -version
+          flutter doctor -v
+
+      # 5. Extract Project
+      - name: Extract Zoo Project
         run: |
           unzip -q Zoo_PRO_v3.zip
+
+          echo "Checking extracted files..."
+
+          test -d zoo_flutter/project/lib
+          test -f zoo_flutter/project/pubspec.yaml
+          test -f zoo_flutter/tool/apply_android_patch.py
+
+      # 6. Prepare Android Project
+      - name: Prepare Flutter Android Project
+        run: |
           mkdir -p ~/.android
-          cp zoo_flutter/keystore/debug.keystore ~/.android/debug.keystore
-          flutter create --org com.cwm --project-name zoosocial --platforms android zoo_app
-          cp -r zoo_flutter/project/lib/* zoo_app/lib/
-          cp -r zoo_flutter/project/assets zoo_app/assets
+
+          cp zoo_flutter/keystore/debug.keystore \
+             ~/.android/debug.keystore
+
+          flutter create \
+            --org com.cwm \
+            --project-name zoosocial \
+            --platforms android \
+            zoo_app
+
+          cp -r zoo_flutter/project/lib/. zoo_app/lib/
+
+          mkdir -p zoo_app/assets
+
+          if [ -d zoo_flutter/project/assets ]; then
+            cp -r zoo_flutter/project/assets/. zoo_app/assets/
+          fi
+
           cp zoo_flutter/project/pubspec.yaml zoo_app/pubspec.yaml
+
           rm -rf zoo_app/test
+
+      # 7. Apply Android Configuration
+      - name: Apply Android Patch
+        run: |
           python3 zoo_flutter/tool/apply_android_patch.py zoo_app/android
-          if [ -f google-services.json ]; then cp google-services.json zoo_app/android/app/google-services.json; fi
-          sed -i -E 's/minSdk = flutter\.minSdkVersion/minSdk = 23/; s/minSdkVersion flutter\.minSdkVersion/minSdkVersion 23/' zoo_app/android/app/build.gradle*
+
+          if [ -f google-services.json ]; then
+            cp google-services.json zoo_app/android/app/google-services.json
+          fi
+
+          sed -i -E \
+            's/minSdk = flutter\.minSdkVersion/minSdk = 23/; s/minSdkVersion flutter\.minSdkVersion/minSdkVersion 23/' \
+            zoo_app/android/app/build.gradle*
+
+      # 8. Disable Unnecessary Lint Tasks
+      - name: Configure Gradle
+        run: |
           mkdir -p ~/.gradle/init.d
+
           cat > ~/.gradle/init.d/nolint.gradle <<'GRADLE_EOF'
           allprojects {
-            tasks.whenTaskAdded { t ->
-              if (t.name.startsWith("lintVital") || t.name.startsWith("lintAnalyze") || t.name.startsWith("lintReport")) {
-                t.enabled = false
+            tasks.configureEach {
+              if (name.startsWith("lintVital") ||
+                  name.startsWith("lintAnalyze") ||
+                  name.startsWith("lintReport")) {
+                enabled = false
               }
             }
           }
           GRADLE_EOF
-          cd zoo_app
+
+      # 9. Install Flutter Dependencies
+      - name: Install Dependencies
+        working-directory: zoo_app
+        run: |
+          flutter clean
           flutter pub get
+
+      # 10. Analyze Flutter Code
+      - name: Analyze Flutter Code
+        working-directory: zoo_app
+        run: |
+          dart analyze --fatal-infos || true
+          flutter analyze --no-pub || true
+
+      # 11. Generate Launcher Icons
+      - name: Generate Launcher Icons
+        working-directory: zoo_app
+        run: |
           dart run flutter_launcher_icons
-          flutter build apk --release --no-shrink
-          cp build/app/outputs/flutter-apk/app-release.apk ../Zoo.apk
-      - uses: softprops/action-gh-release@v2
+
+      # 12. Build Release APK
+      - name: Build Release APK
+        working-directory: zoo_app
+        run: |
+          set -o pipefail
+
+          flutter build apk \
+            --release \
+            --no-shrink \
+            --verbose 2>&1 | tee flutter_build.log
+
+      # 13. Verify APK
+      - name: Verify APK
+        run: |
+          APK_PATH="zoo_app/build/app/outputs/flutter-apk/app-release.apk"
+
+          if [ ! -f "$APK_PATH" ]; then
+            echo "ERROR: APK was not generated!"
+            exit 1
+          fi
+
+          mkdir -p output
+          cp "$APK_PATH" output/Zoo.apk
+
+          ls -lh output/Zoo.apk
+
+      # 14. Upload APK as Artifact
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Zoo-Release-APK
+          path: output/Zoo.apk
+          retention-days: 14
+
+      # 15. Upload Build Logs if Failed
+      - name: Upload Build Logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Zoo-Build-Diagnostics
+          path: |
+            zoo_app/flutter_build.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      # 16. Publish GitHub Release
+      - name: Publish Zoo APK Release
+        if: success()
+        uses: softprops/action-gh-release@v2
         with:
           tag_name: zoo-${{ github.run_number }}
           name: Zoo APK ${{ github.run_number }}
-          files: Zoo.apk
+          files: output/Zoo.apk
+          fail_on_unmatched_files: true
