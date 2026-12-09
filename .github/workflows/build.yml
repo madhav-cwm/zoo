@@ -22,7 +22,7 @@ jobs:
           channel: stable
       - name: Build Zoo APK
         run: |
-          unzip -q Final ZOO.zip
+          unzip -q Zoo_PRO_v3.zip
           mkdir -p ~/.android
           cp zoo_flutter/keystore/debug.keystore ~/.android/debug.keystore
           flutter create --org com.cwm --project-name zoosocial --platforms android zoo_app
