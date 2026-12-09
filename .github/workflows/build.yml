@@ -29,14 +29,22 @@ jobs:
       - name: Locate Flutter project
         id: paths
         run: |
-          if [ -f "project/pubspec.yaml" ]; then
-            echo "PROJ_DIR=project" >> "$GITHUB_OUTPUT"
-          elif [ -f "zoo_flutter/project/pubspec.yaml" ]; then
-            echo "PROJ_DIR=zoo_flutter/project" >> "$GITHUB_OUTPUT"
-          elif [ -f "pubspec.yaml" ]; then
-            echo "PROJ_DIR=." >> "$GITHUB_OUTPUT"
+          PUBSPEC=$(find . -maxdepth 6 -name "pubspec.yaml" -not -path "*/.*" | head -n 1)
+          if [ -z "$PUBSPEC" ]; then
+            echo "ERROR: pubspec.yaml not found anywhere in repository!"
+            ls -la
+            exit 1
+          fi
+          PROJ_DIR=$(dirname "$PUBSPEC")
+          echo "PROJ_DIR=$PROJ_DIR" >> "$GITHUB_OUTPUT"
+          echo "Found Flutter project at: $PROJ_DIR"
+
+          PATCH=$(find . -maxdepth 6 -name "apply_android_patch.py" -not -path "*/.*" | head -n 1)
+          if [ -n "$PATCH" ]; then
+            echo "PATCH_SCRIPT=$GITHUB_WORKSPACE/${PATCH#./}" >> "$GITHUB_OUTPUT"
+            echo "Found patch script at: $PATCH"
           else
-            echo "ERROR: pubspec.yaml not found!" && exit 1
+            echo "PATCH_SCRIPT=" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Create Android platform files
@@ -47,10 +55,10 @@ jobs:
       - name: Apply Zoo Android patch (PRO icon + FCM notifications)
         working-directory: ${{ steps.paths.outputs.PROJ_DIR }}
         run: |
-          if [ -f "../tool/apply_android_patch.py" ]; then
-            python3 ../tool/apply_android_patch.py android
-          elif [ -f "tool/apply_android_patch.py" ]; then
-            python3 tool/apply_android_patch.py android
+          if [ -n "${{ steps.paths.outputs.PATCH_SCRIPT }}" ] && [ -f "${{ steps.paths.outputs.PATCH_SCRIPT }}" ]; then
+            python3 "${{ steps.paths.outputs.PATCH_SCRIPT }}" android
+          else
+            echo "apply_android_patch.py not found, skipping."
           fi
 
       - name: Configure Gradle (minSdk 21 + Razorpay ProGuard)
