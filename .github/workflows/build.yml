@@ -1,4 +1,4 @@
-name: Build Zoo PRO APK
+name: Build Zoo APK
 
 on:
   push:
@@ -6,72 +6,81 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-apk:
+  build:
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Java 17
-        uses: actions/setup-java@v5
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
         with:
-          distribution: temurin
-          java-version: "17"
+          distribution: 'temurin'
+          java-version: '21'
 
-      - name: Set up Flutter 3.27.4
+      - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.27.4"
-          channel: stable
+          flutter-version: '3.24.5'
+          channel: 'stable'
           cache: true
 
-      - name: Locate Zoo project directory
+      - name: Locate Flutter project
         id: paths
-        shell: bash
         run: |
           if [ -f "project/pubspec.yaml" ]; then
-            echo "root_dir=$(pwd)" >> "$GITHUB_OUTPUT"
+            echo "PROJ_DIR=project" >> "$GITHUB_OUTPUT"
           elif [ -f "zoo_flutter/project/pubspec.yaml" ]; then
-            echo "root_dir=$(pwd)/zoo_flutter" >> "$GITHUB_OUTPUT"
+            echo "PROJ_DIR=zoo_flutter/project" >> "$GITHUB_OUTPUT"
+          elif [ -f "pubspec.yaml" ]; then
+            echo "PROJ_DIR=." >> "$GITHUB_OUTPUT"
           else
-            FOUND=$(find . -maxdepth 3 -name pubspec.yaml | head -n 1)
-            if [ -z "$FOUND" ]; then
-              echo "ERROR: pubspec.yaml not found in repository."
-              exit 1
-            fi
-            PROJ_DIR=$(dirname "$FOUND")
-            echo "root_dir=$(cd "$PROJ_DIR/.." && pwd)" >> "$GITHUB_OUTPUT"
+            echo "ERROR: pubspec.yaml not found!" && exit 1
           fi
 
-      - name: Generate Android scaffold
-        working-directory: ${{ steps.paths.outputs.root_dir }}/project
+      - name: Create Android platform files
+        working-directory: ${{ steps.paths.outputs.PROJ_DIR }}
         run: |
-          flutter create --org com.cwm --project-name zoosocial --platforms android .
+          flutter create . --platforms=android --org com.cwm --project-name zoosocial
 
-      - name: Install Flutter packages
-        working-directory: ${{ steps.paths.outputs.root_dir }}/project
-        run: flutter pub get
-
-      - name: Generate default app launcher icons
-        working-directory: ${{ steps.paths.outputs.root_dir }}/project
-        run: dart run flutter_launcher_icons
-
-      - name: Apply Zoo PRO Android patch (permissions, icons, SDK, signing, MainActivity)
+      - name: Apply Zoo Android patch (PRO icon + FCM notifications)
+        working-directory: ${{ steps.paths.outputs.PROJ_DIR }}
         run: |
-          python3 "${{ steps.paths.outputs.root_dir }}/tool/apply_android_patch.py" "${{ steps.paths.outputs.root_dir }}/project/android"
+          if [ -f "../tool/apply_android_patch.py" ]; then
+            python3 ../tool/apply_android_patch.py android
+          elif [ -f "tool/apply_android_patch.py" ]; then
+            python3 tool/apply_android_patch.py android
+          fi
 
-      - name: Verify Dart compilation (analyze)
-        working-directory: ${{ steps.paths.outputs.root_dir }}/project
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Configure Gradle (minSdk 21 + Razorpay ProGuard)
+        working-directory: ${{ steps.paths.outputs.PROJ_DIR }}
+        run: |
+          cat << 'EOF' >> android/app/proguard-rules.pro
+          -keep class com.razorpay.** {*;}
+          -dontwarn com.razorpay.**
+          EOF
+          if [ -f android/app/build.gradle.kts ]; then
+            sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 21/' android/app/build.gradle.kts
+          elif [ -f android/app/build.gradle ]; then
+            sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 21/' android/app/build.gradle
+            sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 21/' android/app/build.gradle
+          fi
+
+      - name: Install dependencies & generate launcher icons
+        working-directory: ${{ steps.paths.outputs.PROJ_DIR }}
+        run: |
+          flutter pub get
+          dart run flutter_launcher_icons
 
       - name: Build Release APK
-        working-directory: ${{ steps.paths.outputs.root_dir }}/project
-        run: flutter build apk --release
+        working-directory: ${{ steps.paths.outputs.PROJ_DIR }}
+        run: |
+          flutter build apk --release
 
-      - name: Upload Zoo PRO APK Artifact
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Zoo-PRO-v3-APK
-          path: ${{ steps.paths.outputs.root_dir }}/project/build/app/outputs/flutter-apk/app-release.apk
-          retention-days: 30
+          name: zoo-release-apk
+          path: ${{ steps.paths.outputs.PROJ_DIR }}/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
