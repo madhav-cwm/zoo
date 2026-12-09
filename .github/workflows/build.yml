@@ -1,247 +1,78 @@
-name: Build Zoo APK
+name: Build Zoo PRO APK
 
 on:
   push:
-    branches: [main, master]
+    branches: [ main, master ]
   workflow_dispatch:
 
-concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
-
-permissions:
-  contents: read
-
 jobs:
-  build:
+  build-apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    env:
-      FLUTTER_VERSION: "3.32.8"
+
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Java 17
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
 
-      - name: Flutter
+      - name: Set up Flutter 3.27.4
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
+          flutter-version: "3.27.4"
           channel: stable
           cache: true
 
-      - name: Locate project files
-        env:
-          GS_SECRET: ${{ secrets.GOOGLE_SERVICES_JSON }}
+      - name: Locate Zoo project directory
+        id: paths
+        shell: bash
         run: |
-          set -eu
-          PUBSPEC=$(grep -rl --include=pubspec.yaml --exclude-dir=.git -E '^name:[[:space:]]*zoosocial' . | head -1 || true)
-          [ -n "$PUBSPEC" ] || { echo "::error::pubspec.yaml (name: zoosocial) repo me nahi mila"; exit 1; }
-          PATCH=$(find . -name apply_android_patch.py -not -path './.git/*' | head -1)
-          [ -n "$PATCH" ] || { echo "::error::tool/apply_android_patch.py repo me nahi mila"; exit 1; }
-          KEYSTORE=$(find . -name debug.keystore -not -path './.git/*' | head -1)
-          [ -n "$KEYSTORE" ] || { echo "::error::keystore/debug.keystore repo me nahi mila"; exit 1; }
-          GJSON=$(find . -name google-services.json -not -path './.git/*' -not -path '*/android/*' | head -1 || true)
-          if [ -z "$GJSON" ] && [ -n "${GS_SECRET:-}" ]; then
-            printf '%s' "$GS_SECRET" > "$RUNNER_TEMP/google-services.json"
-            GJSON="$RUNNER_TEMP/google-services.json"
-          fi
-          [ -n "$GJSON" ] || { echo "::error::google-services.json nahi mila. Repo me daalo (project folder ya root) ya GOOGLE_SERVICES_JSON secret banao"; exit 1; }
-          [ -d "$(dirname "$PATCH")/../android_overlay/res" ] || { echo "::error::android_overlay/res, tool/ ke bagal me hona chahiye"; exit 1; }
-          {
-            echo "PROJECT_DIR=$(cd "$(dirname "$PUBSPEC")" && pwd)"
-            echo "PATCH_PY=$(cd "$(dirname "$PATCH")" && pwd)/apply_android_patch.py"
-            echo "KEYSTORE=$(cd "$(dirname "$KEYSTORE")" && pwd)/$(basename "$KEYSTORE")"
-            echo "GJSON=$(cd "$(dirname "$GJSON")" && pwd)/$(basename "$GJSON")"
-          } >> "$GITHUB_ENV"
-          echo "project=$PUBSPEC patch=$PATCH keystore=$KEYSTORE gjson=$GJSON"
-
-      - name: Check google-services.json vs keystore
-        run: |
-          set -u
-          grep -q '"package_name": *"com.cwm.zoosocial"' "$GJSON" || { echo "::error::google-services.json me package com.cwm.zoosocial nahi hai"; exit 1; }
-          SHA=$(keytool -list -v -keystore "$KEYSTORE" -storepass android 2>/dev/null | grep -m1 'SHA1:' | sed 's/.*SHA1: *//' | tr -d ':' | tr 'A-F' 'a-f' || true)
-          echo "Keystore SHA-1: $SHA"
-          if [ -n "$SHA" ] && grep -qi "$SHA" "$GJSON"; then
-            echo "OK: keystore SHA-1 google-services.json me registered hai (Google Sign-In chalega)"
+          if [ -f "project/pubspec.yaml" ]; then
+            echo "root_dir=$(pwd)" >> "$GITHUB_OUTPUT"
+          elif [ -f "zoo_flutter/project/pubspec.yaml" ]; then
+            echo "root_dir=$(pwd)/zoo_flutter" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::Keystore SHA-1 google-services.json me NAHI hai -> Google Sign-In 'ApiException: 10' dega. Firebase Console > Project settings > Android app > Add fingerprint (SHA-1 upar print hua hai), phir naya google-services.json download karke repo me replace karo."
+            FOUND=$(find . -maxdepth 3 -name pubspec.yaml | head -n 1)
+            if [ -z "$FOUND" ]; then
+              echo "ERROR: pubspec.yaml not found in repository."
+              exit 1
+            fi
+            PROJ_DIR=$(dirname "$FOUND")
+            echo "root_dir=$(cd "$PROJ_DIR/.." && pwd)" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Create android/ + pub get
-        working-directory: ${{ env.PROJECT_DIR }}
+      - name: Generate Android scaffold
+        working-directory: ${{ steps.paths.outputs.root_dir }}/project
         run: |
-          set -eu
-          cp -r lib "$RUNNER_TEMP/lib_backup"
-          cp pubspec.yaml "$RUNNER_TEMP/pubspec_backup.yaml"
-          flutter create --org com.cwm --project-name zoosocial --platforms=android --no-pub .
-          # flutter create must never touch our own code
-          if ! diff -rq lib "$RUNNER_TEMP/lib_backup" >/dev/null; then rm -rf lib && cp -r "$RUNNER_TEMP/lib_backup" lib; fi
-          cp "$RUNNER_TEMP/pubspec_backup.yaml" pubspec.yaml
-          rm -f test/widget_test.dart
-          flutter --version
-          flutter pub get
+          flutter create --org com.cwm --project-name zoosocial --platforms android .
 
-      - name: Launcher icons
-        continue-on-error: true
-        working-directory: ${{ env.PROJECT_DIR }}
+      - name: Install Flutter packages
+        working-directory: ${{ steps.paths.outputs.root_dir }}/project
+        run: flutter pub get
+
+      - name: Generate default app launcher icons
+        working-directory: ${{ steps.paths.outputs.root_dir }}/project
         run: dart run flutter_launcher_icons
 
-      - name: Android setup (gradle, signing, permissions, google-services)
-        working-directory: ${{ env.PROJECT_DIR }}
+      - name: Apply Zoo PRO Android patch (permissions, icons, SDK, signing, MainActivity)
         run: |
-          set -eu
-          cat > "$RUNNER_TEMP/ci_android_setup.py" <<'PY'
-          #!/usr/bin/env python3
-          """Zoo CI: makes a fresh `flutter create` android/ folder build-ready (groovy or kts)."""
-          import os, re, shutil, sys
+          python3 "${{ steps.paths.outputs.root_dir }}/tool/apply_android_patch.py" "${{ steps.paths.outputs.root_dir }}/project/android"
 
-          android = os.path.abspath(sys.argv[1])
-          keystore = os.path.abspath(sys.argv[2])
-          gjson = os.path.abspath(sys.argv[3])
-          app = os.path.join(android, "app")
+      - name: Verify Dart compilation (analyze)
+        working-directory: ${{ steps.paths.outputs.root_dir }}/project
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
-          def rd(p):
-              return open(p, encoding="utf-8").read()
+      - name: Build Release APK
+        working-directory: ${{ steps.paths.outputs.root_dir }}/project
+        run: flutter build apk --release
 
-          def wr(p, s):
-              open(p, "w", encoding="utf-8").write(s)
-
-          def pick(d, *names):
-              for n in names:
-                  p = os.path.join(d, n)
-                  if os.path.exists(p):
-                      return p
-              return None
-
-          # ---- keystore + google-services.json ------------------------------------
-          shutil.copy2(keystore, os.path.join(app, "zoo-debug.keystore"))
-          shutil.copy2(gjson, os.path.join(app, "google-services.json"))
-          print("[ok] keystore + google-services.json copied")
-
-          # ---- gradle wrapper -----------------------------------------------------
-          wp = os.path.join(android, "gradle", "wrapper", "gradle-wrapper.properties")
-          s = rd(wp)
-          s = re.sub(r"distributionUrl=.*", r"distributionUrl=https\\://services.gradle.org/distributions/gradle-8.10.2-all.zip", s)
-          wr(wp, s)
-          print("[ok] gradle 8.10.2")
-
-          # ---- gradle.properties --------------------------------------------------
-          gp = os.path.join(android, "gradle.properties")
-          s = rd(gp) if os.path.exists(gp) else ""
-          s = re.sub(r"(?m)^(org\.gradle\.jvmargs|android\.useAndroidX|kotlin\.jvm\.target\.validation\.mode)=.*\n?", "", s)
-          s = s.rstrip("\n") + "\norg.gradle.jvmargs=-Xmx4G -XX:MaxMetaspaceSize=2G -XX:+HeapDumpOnOutOfMemoryError\n"
-          s += "kotlin.jvm.target.validation.mode=warning\nandroid.useAndroidX=true\n"
-          wr(gp, s)
-          print("[ok] gradle.properties")
-
-          # ---- settings.gradle(.kts): AGP / Kotlin / google-services plugin --------
-          sp = pick(android, "settings.gradle.kts", "settings.gradle")
-          kts = sp.endswith(".kts")
-          s = rd(sp)
-          s, n1 = re.subn(r'(id[ \t]*\(?[ \t]*"com\.android\.application"[ \t]*\)?[ \t]*version[ \t]*")[^"]+(")', r"\g<1>8.7.3\2", s)
-          s, n2 = re.subn(r'(id[ \t]*\(?[ \t]*"org\.jetbrains\.kotlin\.android"[ \t]*\)?[ \t]*version[ \t]*")[^"]+(")', r"\g<1>2.1.0\2", s)
-          if "com.google.gms.google-services" not in s:
-              gl = 'id("com.google.gms.google-services") version "4.4.2" apply false' if kts \
-                  else 'id "com.google.gms.google-services" version "4.4.2" apply false'
-              s, n3 = re.subn(r'(?m)^([ \t]*)(id[ \t]*\(?[ \t]*"org\.jetbrains\.kotlin\.android"[^\n]*\n)', lambda m: m.group(0) + m.group(1) + gl + "\n", s, count=1)
-              if n3 == 0:
-                  sys.exit("ERROR: could not add google-services plugin to " + sp)
-          wr(sp, s)
-          print("[ok] %s (agp=%d kotlin=%d)" % (os.path.basename(sp), n1, n2))
-
-          # ---- app/build.gradle(.kts) ----------------------------------------------
-          bp = pick(app, "build.gradle.kts", "build.gradle")
-          k = bp.endswith(".kts")
-          s = rd(bp)
-
-          # google-services plugin
-          if "com.google.gms.google-services" not in s:
-              gl = 'id("com.google.gms.google-services")' if k else 'id "com.google.gms.google-services"'
-              s, n = re.subn(r'(?m)^([ \t]*)(id[ \t]*\(?[ \t]*"dev\.flutter\.flutter-gradle-plugin"[^\n]*\n)',
-                             lambda m: m.group(0) + m.group(1) + gl + "\n", s, count=1)
-              if n == 0:
-                  sys.exit("ERROR: flutter plugin line not found in " + bp)
-
-          # minSdk 24
-          s, n = re.subn(r"minSdk(Version)?(\s*=\s*|\s+)flutter\.minSdkVersion", ("minSdk = 24" if k else "minSdkVersion 24"), s)
-          if n == 0:
-              s, n = re.subn(r"minSdk(Version)?(\s*=\s*|\s+)\d+", ("minSdk = 24" if k else "minSdkVersion 24"), s)
-          print("[ok] minSdk 24 (%d)" % n)
-
-          # signing: debug config -> our keystore (SHA-1 stays 7B:E7:5A:...)
-          if "zoo-debug.keystore" not in s:
-              if k:
-                  sc = ('    signingConfigs {\n        getByName("debug") {\n            storeFile = file("zoo-debug.keystore")\n'
-                        '            storePassword = "android"\n            keyAlias = "androiddebugkey"\n            keyPassword = "android"\n        }\n    }\n\n')
-              else:
-                  sc = ('    signingConfigs {\n        debug {\n            storeFile file("zoo-debug.keystore")\n'
-                        '            storePassword "android"\n            keyAlias "androiddebugkey"\n            keyPassword "android"\n        }\n    }\n\n')
-              s, n = re.subn(r"(?m)^([ \t]*)buildTypes[ \t]*\{", lambda m: sc + m.group(0), s, count=1)
-              if n == 0:
-                  sys.exit("ERROR: buildTypes block not found in " + bp)
-
-          # release: sign with debug config, no R8 shrink (avoids razorpay/webrtc keep-rule errors)
-          rel = re.search(r"(?m)^([ \t]*)(?:getByName\(\"release\"\)|release)[ \t]*\{[^\n]*\n", s)
-          if not rel:
-              sys.exit("ERROR: release block not found in " + bp)
-          ind = rel.group(1) + "    "
-          if k:
-              add = ind + 'signingConfig = signingConfigs.getByName("debug")\n' + ind + "isMinifyEnabled = false\n" + ind + "isShrinkResources = false\n"
-          else:
-              add = ind + "signingConfig signingConfigs.debug\n" + ind + "minifyEnabled false\n" + ind + "shrinkResources false\n"
-          end = rel.end()
-          # remove existing duplicates inside the release block, then add ours
-          blk_end = s.find("\n" + rel.group(1) + "}", end)
-          blk = s[end:blk_end]
-          blk = re.sub(r"(?m)^\s*(signingConfig\b[^\n]*|isMinifyEnabled[^\n]*|minifyEnabled[^\n]*|isShrinkResources[^\n]*|shrinkResources[^\n]*)\n?", "", blk)
-          s = s[:end] + add + blk + s[blk_end:]
-          wr(bp, s)
-          print("[ok] %s patched" % os.path.basename(bp))
-
-          # ---- AndroidManifest permissions ----------------------------------------
-          mp = os.path.join(app, "src", "main", "AndroidManifest.xml")
-          m = rd(mp)
-          perms = ["INTERNET", "ACCESS_NETWORK_STATE", "CHANGE_NETWORK_STATE", "CAMERA", "RECORD_AUDIO",
-                   "MODIFY_AUDIO_SETTINGS", "BLUETOOTH", "BLUETOOTH_CONNECT", "ACCESS_COARSE_LOCATION",
-                   "ACCESS_FINE_LOCATION", "WAKE_LOCK", "VIBRATE", "POST_NOTIFICATIONS"]
-          add = ""
-          for p in perms:
-              if "android.permission.%s\"" % p not in m:
-                  add += '    <uses-permission android:name="android.permission.%s"/>\n' % p
-          if add:
-              m = re.sub(r"(<manifest[^>]*>)", lambda mm: mm.group(1) + "\n" + add.rstrip("\n"), m, count=1)
-          m = re.sub(r'android:label="[^"]*"', 'android:label="Zoo"', m, count=1)
-          wr(mp, m)
-          print("[ok] manifest permissions")
-          PY
-          python3 "$RUNNER_TEMP/ci_android_setup.py" android "$KEYSTORE" "$GJSON"
-          python3 "$PATCH_PY" android
-          grep -q 'com.cwm.zoosocial' android/app/build.gradle* || { echo "::error::applicationId com.cwm.zoosocial nahi bana"; exit 1; }
-
-      - name: Build APK
-        working-directory: ${{ env.PROJECT_DIR }}
-        run: |
-          set -o pipefail
-          flutter build apk --release --split-per-abi --no-tree-shake-icons 2>&1 | tee "$RUNNER_TEMP/build.log"
-
-      - name: Upload APKs
+      - name: Upload Zoo PRO APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Zoo-APK
-          path: ${{ env.PROJECT_DIR }}/build/app/outputs/flutter-apk/*.apk
-          if-no-files-found: error
-
-      - name: Upload build log (on failure)
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-log
-          path: ${{ runner.temp }}/build.log
-          if-no-files-found: ignore
-          
+          name: Zoo-PRO-v3-APK
+          path: ${{ steps.paths.outputs.root_dir }}/project/build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 30
