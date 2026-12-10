@@ -1,186 +1,81 @@
-
 name: Build Zoo APK
-
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
-    paths:
-      - "Zoo_PRO_v3.zip"
-      - ".github/workflows/build.yml"
-
+    branches: [main]
 permissions:
   contents: write
-
+env:
+  ZIP_NAME: Zoo_PRO_v4.zip
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
-      # 1. Checkout repository
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-
-      # 2. Setup Java (No Gradle cache here)
-      - name: Setup Java
-        uses: actions/setup-java@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
-
-      # 3. Setup Flutter
-      - name: Setup Flutter
-        uses: subosito/flutter-action@v2
+          java-version: "21"
+      - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          cache: true
-
-      # 4. Verify Environment
-      - name: Check Build Environment
+      - name: Build APK
         run: |
-          flutter --version
-          dart --version
-          java -version
-          flutter doctor -v
-
-      # 5. Extract Zoo Project
-      - name: Extract Zoo Project
-        run: |
-          unzip -q Zoo_PRO_v3.zip
-
-          test -d zoo_flutter/project/lib
-          test -f zoo_flutter/project/pubspec.yaml
-          test -f zoo_flutter/tool/apply_android_patch.py
-
-          echo "Zoo project extracted successfully!"
-
-      # 6. Create Flutter Android Project
-      - name: Prepare Flutter Project
-        run: |
-          mkdir -p ~/.android
-
-          cp zoo_flutter/keystore/debug.keystore \
-             ~/.android/debug.keystore
-
-          flutter create \
-            --org com.cwm \
-            --project-name zoosocial \
-            --platforms android \
-            zoo_app
-
-          cp -r zoo_flutter/project/lib/. zoo_app/lib/
-
-          mkdir -p zoo_app/assets
-
-          if [ -d zoo_flutter/project/assets ]; then
-            cp -r zoo_flutter/project/assets/. zoo_app/assets/
-          fi
-
-          cp zoo_flutter/project/pubspec.yaml zoo_app/pubspec.yaml
-
-          rm -rf zoo_app/test
-
-      # 7. Apply Android Patch
-      - name: Apply Android Configuration
-        run: |
-          python3 zoo_flutter/tool/apply_android_patch.py zoo_app/android
-
-          if [ -f google-services.json ]; then
-            cp google-services.json zoo_app/android/app/google-services.json
-          fi
-
-          sed -i -E \
-            's/minSdk = flutter\.minSdkVersion/minSdk = 23/; s/minSdkVersion flutter\.minSdkVersion/minSdkVersion 23/' \
-            zoo_app/android/app/build.gradle*
-
-      # 8. Configure Gradle
-      - name: Configure Gradle
-        run: |
+          set -e
+          unzip -q Zoo_PRO_v4.zip
+          flutter create --org com.cwm --project-name zoosocial --platforms android app
+          cp -r zoo_flutter/project/lib/* app/lib/
+          cp zoo_flutter/project/pubspec.yaml app/pubspec.yaml
+          mkdir -p app/assets
+          cp zoo_flutter/project/assets/* app/assets/
+          rm -rf app/test
+          # google-services.json from the repo root wins over the copy inside the zip
+          if [ -f google-services.json ]; then cp google-services.json zoo_flutter/android_overlay/google-services.json; fi
+          # ---- Android manifest: permissions for internet, calls, mic, camera ----
+          python3 - <<'PY'
+          import re
+          p = "app/android/app/src/main/AndroidManifest.xml"
+          s = open(p).read()
+          perms = """
+              <uses-permission android:name="android.permission.INTERNET"/>
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+              <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE"/>
+              <uses-permission android:name="android.permission.CAMERA"/>
+              <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+              <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+              <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30"/>
+              <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+              <uses-permission android:name="android.permission.WAKE_LOCK"/>
+              <uses-permission android:name="android.permission.VIBRATE"/>
+              <uses-feature android:name="android.hardware.camera" android:required="false"/>
+              <uses-feature android:name="android.hardware.microphone" android:required="false"/>
+              """
+          s = s.replace("<application", perms + "<application", 1)
+          s = re.sub(r'android:label="[^"]*"', 'android:label="Zoo"', s, count=1)
+          open(p, "w").write(s)
+          PY
+          sed -i -E 's/minSdk = flutter\.minSdkVersion/minSdk = 23/; s/minSdkVersion flutter\.minSdkVersion/minSdkVersion 23/' app/android/app/build.gradle*
+          # ---- PRO icon, push notifications, google-services, save-to-phone (MainActivity) ----
+          python3 zoo_flutter/tool/apply_android_patch.py app/android
           mkdir -p ~/.gradle/init.d
-
           cat > ~/.gradle/init.d/nolint.gradle <<'GRADLE_EOF'
           allprojects {
-            tasks.configureEach {
-              if (name.startsWith("lintVital") ||
-                  name.startsWith("lintAnalyze") ||
-                  name.startsWith("lintReport")) {
-                enabled = false
+            tasks.whenTaskAdded { t ->
+              if (t.name.startsWith("lintVital") || t.name.startsWith("lintAnalyze") || t.name.startsWith("lintReport")) {
+                t.enabled = false
               }
             }
           }
           GRADLE_EOF
-
-      # 9. Install Dependencies
-      - name: Install Flutter Dependencies
-        working-directory: zoo_app
-        run: |
-          flutter clean
+          mkdir -p ~/.android
+          cp zoo_flutter/keystore/debug.keystore ~/.android/debug.keystore
+          cd app
           flutter pub get
-
-      # 10. Analyze Project
-      - name: Analyze Flutter Code
-        working-directory: zoo_app
-        run: |
-          dart analyze || true
-          flutter analyze --no-pub || true
-
-      # 11. Generate Launcher Icons
-      - name: Generate Launcher Icons
-        working-directory: zoo_app
-        run: |
           dart run flutter_launcher_icons
-
-      # 12. Build APK
-      - name: Build Release APK
-        working-directory: zoo_app
-        run: |
-          set -o pipefail
-
-          flutter build apk \
-            --release \
-            --no-shrink \
-            --verbose 2>&1 | tee flutter_build.log
-
-      # 13. Verify APK
-      - name: Verify APK
-        run: |
-          APK_PATH="zoo_app/build/app/outputs/flutter-apk/app-release.apk"
-
-          if [ ! -f "$APK_PATH" ]; then
-            echo "APK NOT FOUND!"
-            exit 1
-          fi
-
-          mkdir -p output
-          cp "$APK_PATH" output/Zoo.apk
-
-          ls -lh output/Zoo.apk
-
-      # 14. Upload APK Artifact
-      - name: Upload APK Artifact
-        uses: actions/upload-artifact@v4
+          flutter build apk --release --no-shrink
+          cp build/app/outputs/flutter-apk/app-release.apk ../Zoo.apk
+      - uses: softprops/action-gh-release@v2
         with:
-          name: Zoo-Release-APK
-          path: output/Zoo.apk
-          retention-days: 14
-
-      # 15. Upload Logs on Failure
-      - name: Upload Build Diagnostics
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: Zoo-Build-Diagnostics
-          path: zoo_app/flutter_build.log
-          if-no-files-found: ignore
-          retention-days: 7
-
-      # 16. Create GitHub Release
-      - name: Publish Zoo APK Release
-        if: success()
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: zoo-${{ github.run_number }}
-          name: Zoo APK ${{ github.run_number }}
-          files: output/Zoo.apk
-          fail_on_unmatched_files: true
+          tag_name: build-${{ github.run_number }}
+          name: Zoo APK build ${{ github.run_number }}
+          files: Zoo.apk
