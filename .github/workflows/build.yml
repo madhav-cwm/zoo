@@ -6,7 +6,7 @@ on:
 permissions:
   contents: write
 env:
-  ZIP_NAME: Zoo_PRO_v4.zip
+  ZIP_NAME: Zoo_PRO_v5.zip
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -22,7 +22,7 @@ jobs:
       - name: Build APK
         run: |
           set -e
-          unzip -q Zoo_PRO_v4.zip
+          unzip -q Zoo_PRO_v5.zip
           flutter create --org com.cwm --project-name zoosocial --platforms android app
           cp -r zoo_flutter/project/lib/* app/lib/
           cp zoo_flutter/project/pubspec.yaml app/pubspec.yaml
