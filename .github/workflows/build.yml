@@ -1,34 +1,31 @@
 # =====================================================================
-#  Build Zoo Admin APK   (file: .github/workflows/build_admin.yml)
-#  Source : zoo_admin_panel.zip  (repo ke root me) -> package com.cwm.zooadmin
-#  Output : GitHub Releases me  zoo-admin-N  naam se APK  +  Actions > Artifacts
-#  NOTE   : Admin panel ke paas poore database ka access hai - repo PRIVATE rakho.
+#  Build Zoo APK   (file: .github/workflows/build_zoo.yml)
+#  Source : Zoo_PRO_v6.zip  (repo ke root me)  -> package com.cwm.zoosocial
+#  Output : GitHub Releases me  zoo-N  naam se APK  +  Actions > Artifacts
 # =====================================================================
-name: Build Zoo Admin APK
+name: Build Zoo APK
 
 on:
-  workflow_dispatch:            # Actions tab > "Build Zoo Admin APK" > Run workflow
+  workflow_dispatch:            # Actions tab > "Build Zoo APK" > Run workflow
   push:
     paths:
-      - 'zoo_admin_panel*.zip'
-      - 'zoo_admin/**'
-      - '.github/workflows/build_admin.yml'
+      - 'Zoo_PRO*.zip'
+      - 'zoo_flutter/**'
+      - '.github/workflows/build_zoo.yml'
 
 permissions:
   contents: write               # Release banane ke liye zaroori
 
 concurrency:
-  group: build-zoo-admin
+  group: build-zoo
   cancel-in-progress: true
 
 env:
   FLUTTER_VERSION: '3.35.x'     # agar kabhi build toote to yahi line badalna
-  APP_LABEL: 'Zoo Admin'
-  APP_NAME: 'zooadmin'          # pubspec name (package = com.cwm.zooadmin)
+  APP_LABEL: 'Zoo'
+  APP_NAME: 'zoosocial'         # pubspec name (package = com.cwm.zoosocial)
   APP_ORG: 'com.cwm'
-  APP_MODE: 'admin'
-  # Fixed signing key (debug-type) taaki har naya APK purane ke upar update ho sake.
-  ADMIN_KEYSTORE_B64: 'MIIKVgIBAzCCCgAGCSqGSIb3DQEHAaCCCfEEggntMIIJ6TCCBcAGCSqGSIb3DQEHAaCCBbEEggWtMIIFqTCCBaUGCyqGSIb3DQEMCgECoIIFQDCCBTwwZgYJKoZIhvcNAQUNMFkwOAYJKoZIhvcNAQUMMCsEFJv/smFf7meSbOCUd8W2DtQA8xKkAgInEAIBIDAMBggqhkiG9w0CCQUAMB0GCWCGSAFlAwQBKgQQrM2gtEDg2sqHuQSKkncwtQSCBNDRYcsgZMjzsEQ/Bif1gGTAvsGr6HoErIgMBg2ENmAH9rrlr07azeicI0HGUAmtJw7W4GruxM+Qi71Q4MqsM0YbTMd2JCh5/ffAh1panOwVYsRHaSEKIr836fklKlhcq3Tb4d00F2RoZZD6cZ07bHfvBQME4PtX/oSeza0q7d8c+5iRzAeQ6/kr24sptd8WEk6ZQq0jor8i3N/BZFEC4WDkGBwTEcBJtuKiSjDn+k1KOO821fyVfCfuZaVp1L1lrgFTaDC/GvgE70t3JalehMGFA59DkewtGUKIXx357PhTCITDMlCUSmnvrHLK/IO8tUwXPEpNjZGrWKg6HnnSljXXpJbAVQzXQz+6Cy/fyE1nC2nsUgM8VxkDGTqYd42E4bL6aaky6alqDOyFt2nkts95G9VocIPbXm5aFVqXmMwB0favSs7qdCLDIyw6UX2ooL4Ndn3GVoQqScUixHzRk2aiwQJckUhE+5w3Coqh8+IUmPVgytpr39Nc9H+iz4AgZnoZgQT4F1/e5zJCE+DLvtE9NjA5/LIBl5wyqPiCG8OWd4qkfQ6PblOHrNVHSqFLCkNaXyl5Q0IMngoil9ywt4dIVtJ4lAZL9x2ccvrG2o6WQ+StgWI4APk54sz0UVv1cIYgcK0fCGtY+JTasRjBZiW+ShxM6jH5UL1XROvD1xX+EQfOD6wYxgqc8k152boUIpNbwE+L8Grh/6SYgDXb4Yn3ZG+ghbAZvwo5eulnF95sXt8hhat0hpXF4R1hoP4QHje1eBjbBM91ThlwCP8nfGXgwQwcwRcy30xl/i9iM0dLUsEJRIpGR4HQgw0AERUcWrTt+R1Gv3O1SylvVQmhTPefTQVrfnQ0hu0QIMy1RT4k8Wpl7s8UaOPnvHZM+CNmANLIATp355fidgREGvDnp7qarlPfVuSHfAcFlFn/dDjJvxjxcbyOqEc19gFyysz6MAvm06Re8VzE7WVU5xzF5sFEfm0RSpg8hiQywIX1JpEsHD/wKow5K8ZVHp4sxmQ/cwZedlTZys/cAIHP0yYT8Wh0zZQautRaktuOWEAtCveGQwnPF5L31T/YrMPrWbNbybY4akqQsIxF7LqJhEcdhU0G9ckeqePb7xv8CscDteEpcTxpnDNTZII2fjkmAbnQ9VlFOVCwlYCo9dgpMZOtfBPmyp7A4QoNM3NbhWx1Zh+UtczWO7/tPQVEBvwhk/WKxCKoK02e+PVoYYMaNdyfMPcqTPOiagQnY74d5bVQIhYyXtOTDKRt64hwU1N9ToGClzEZnQiukLu4ALisc/Sd8yizLhVTxL9IUjvhLV/XKtaQpCdEACY+Cyq0SOTol1kJVDOUlYDzGtQwlLcuno9keNI88mfQ9h5zLX+NSljF7oZJU3PasZDTRjLPEhy8M54p/4qOilW6ydA7JUix11/Ujk6WeOK1mz9w6ZQDFybVanHJb9fyFlzB1WXGgsyRUVr46f8st8dCpWB6z6InAPIQw9V8XLI954ybT6iSafdUHr3oapWvAJ20vlqDFPq0Os9rWFh1IMKXEG5kiXp117L4lPAyf7P/VNtMRGtajYDBG4mrSy01bdOi37yqBLHrPyH/d8AIvt2n5MPnvWUB2DUvVgAB5jC7FYzVhqJjdPqNBRDFzjFSMC0GCSqGSIb3DQEJFDEgHh4AYQBuAGQAcgBvAGkAZABkAGUAYgB1AGcAawBlAHkwIQYJKoZIhvcNAQkVMRQEElRpbWUgMTc5NzE0MTU3MjUwNTCCBCEGCSqGSIb3DQEHBqCCBBIwggQOAgEAMIIEBwYJKoZIhvcNAQcBMGYGCSqGSIb3DQEFDTBZMDgGCSqGSIb3DQEFDDArBBRSYqHPMgSzyboY2dBoavOCN4pHQAICJxACASAwDAYIKoZIhvcNAgkFADAdBglghkgBZQMEASoEEPoZxmwPXzW0UlQ3IJYy0iWAggOQzumvfdSxfTtWcg985vWhvn5jxKIWZEZTl8E4z5zvvKOWKP9plZxcXFqYbn6nNWw34XmHT0wEzBsXsJxI4SG3qqKRA8WQ7jTzdPZZ2/KokeSAM3WWUUGMXoyTTB/j49fGnt+eenQXq2gjA1Y37ca2NhS/Pvol3t75iGQwdyBfNML0p/EeNPuDkY8jzmqw7J1OWstiKDH/3zastIOpIRUGYLUfCLoAHPZQMOg4sCa7R0klE4lEeQ1El73WBT/zHgHiw27OZnz4soJdyulWAxzy3H2hgLHbQ1l/AuPmDZzj3ixjvMzf55dOgcCHUmbLi6bfAbrQRCzXzWP/FX2qVl+4Ru0ye0rRu0wiTtXVgmsZvsNbTVIG4M4E/N5Igj+qoHfAZuw9Y7Vn0mbTVQlfgQZdQH0m1njVcxPQ8sADBSU8D2IBZeijSDHLFoxzcEVpuYTIBwZibCdjZkcR4rqQsQwAIX4EuO4+93t/0CfEYYR+vkwf8+3N4fXyzNzIa/onYYqewnUv9qp3zOHucKNToEp2QXT+cXOEQTxIdwp5z1ReI/1aAiPoyxK9vJkE7Ee36kwvvEfKAOM9C6PdLaYy4PI7+ztElhSbF77c0+pxWMvINgzm8smTdPT2gmeMGv60lpZXlgdQpaWOSNEzaTchcsIAn1gtVGfh6ygqAW8UIWa3zqWMxjadp+Co/gjPdjY62Z0xShRWykusy/injdp8fgSjHVQe4Lxfv3EWnvx0GtwqDY/N5xf7S+0P1eA3DsBw04wnwqgPvrASLIBjTehlnRXlyucj9uwsV5iwAFeRTblX81kj5gkdFblHdPUYY3T/SL0Y48h/sJHYHObeEHkC8SEnYHCNy2A6H1xZZl+eMHYaJdaE23zMhBZRz7a/rWzuKENnmzQMZn4V9BGYVFn/l0vYSpspyLgEali8bsnWxVRQT53z0E7GKNULNS1lfn837Go/aVw8NTGZizNjDF/NwuVRDND2FY1fqY9T24gxPoxfbD6VF7otNE6AFgcV72hvsE9lMC3azAjR/dhvVHVkq2FjWsGme30QcUui5vFO0qc663dSJNObCCpV1Ivfn9LeD07gxKiBfohKtACElh0xmx7iim4d0RE4I0Q+RTcWo1ShdmyWxE7HblZNt68Ys9mgZ+Cad7E4MDxya/MqL3pEogilbGZ1chbPthxMq/MQ1B0zMuNfphsTLiZZmSsjzcFVe9gjME0wMTANBglghkgBZQMEAgEFAAQg6MTcRyYUfBDVr7GFhWtlVRsRc7Gp8Kxi5chRe3t+SvkEFPuFHESZqUiqpzAzjmnFZpxEolGZAgInEA=='
+  APP_MODE: 'zoo'
 
 defaults:
   run:
@@ -45,23 +42,26 @@ jobs:
       - name: Prepare source (unzip + locate project)
         run: |
           shopt -s nullglob
-          zips=(zoo_admin_panel*.zip)
+          zips=(Zoo_PRO*.zip)
           if [ ${#zips[@]} -gt 0 ]; then
             ZIP=$(printf '%s\n' "${zips[@]}" | sort -V | tail -n1)
             echo "Using $ZIP"
             unzip -q -o "$ZIP"
           else
-            echo "No zoo_admin_panel*.zip in repo root - using already extracted folders"
+            echo "No Zoo_PRO*.zip in repo root - using already extracted folders"
           fi
           PUB=$(grep -rl --include=pubspec.yaml "^name: ${APP_NAME}\s*$" . 2>/dev/null | grep -v '/android/' | head -n1 || true)
           if [ -z "$PUB" ]; then
-            echo "::error::Admin project (pubspec name: ${APP_NAME}) not found. Repo root me zoo_admin_panel.zip upload karo."
+            echo "::error::Zoo project (pubspec name: ${APP_NAME}) not found. Repo root me Zoo_PRO_v6.zip upload karo."
             exit 1
           fi
           APP_DIR=$(cd "$(dirname "$PUB")" && pwd)
-          echo "APP_DIR=$APP_DIR" >> "$GITHUB_ENV"
+          ROOT_DIR=$(cd "$APP_DIR/.." && pwd)
+          echo "APP_DIR=$APP_DIR"   >> "$GITHUB_ENV"
+          echo "ROOT_DIR=$ROOT_DIR" >> "$GITHUB_ENV"
           echo "Project : $APP_DIR"
-          ls "$APP_DIR"
+          echo "Root    : $ROOT_DIR"
+          ls "$ROOT_DIR"
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
@@ -81,7 +81,7 @@ jobs:
           flutter --version
           flutter config --no-analytics >/dev/null 2>&1 || true
 
-      - name: Create Android scaffold (package com.cwm.zooadmin)
+      - name: Create Android scaffold (package com.cwm.zoosocial)
         run: |
           flutter create --org "$APP_ORG" --project-name "$APP_NAME" --platforms=android --no-pub "$RUNNER_TEMP/scaffold"
           mkdir -p "$APP_DIR/android"
@@ -92,8 +92,16 @@ jobs:
         working-directory: ${{ env.APP_DIR }}
         run: flutter pub get
 
-      - name: Force compileSdk 36 for all plugins (file_picker fix)
-        run: python3 "$APP_DIR/tool/fix_compile_sdk.py" "$APP_DIR/android"
+      - name: Generate launcher icons
+        working-directory: ${{ env.APP_DIR }}
+        continue-on-error: true       # sirf icon ka kaam, fail ho to bhi APK banegi
+        run: dart run flutter_launcher_icons
+
+      - name: Zoo android patch (notifications, google-services, MainActivity)
+        run: python3 "$ROOT_DIR/tool/apply_android_patch.py" "$APP_DIR/android"
+
+      - name: Force compileSdk 36 for all plugins
+        run: python3 "$ROOT_DIR/tool/fix_compile_sdk.py" "$APP_DIR/android"
 
       - name: Permissions, minSdk, gradle tuning
         run: |
@@ -194,10 +202,14 @@ jobs:
                   break
           PY
 
-      - name: Install signing key
+      - name: Install signing key (zip ka keystore - Google sign-in SHA-1 wahi rehta hai)
         run: |
           mkdir -p "$HOME/.android"
-          echo "$ADMIN_KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
+          KS="$ROOT_DIR/keystore/debug.keystore"
+          if [ ! -f "$KS" ]; then
+            echo "::error::keystore/debug.keystore zip me nahi mila"; exit 1
+          fi
+          cp "$KS" "$HOME/.android/debug.keystore"
           keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android | grep -E "Alias|SHA1"
 
       - name: Build release APK
@@ -211,23 +223,29 @@ jobs:
           APK="$APP_DIR/build/app/outputs/flutter-apk/app-release.apk"
           test -f "$APK" || { echo "::error::APK nahi bani"; exit 1; }
           mkdir -p dist
-          cp "$APK" "dist/ZooAdmin-${{ github.run_number }}.apk"
+          cp "$APK" "dist/Zoo-${{ github.run_number }}.apk"
           ls -lh dist
+          AS=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n1 || true)
+          if [ -n "$AS" ]; then
+            echo "### APK signature" >> "$GITHUB_STEP_SUMMARY"
+            "$AS" verify --print-certs "dist/Zoo-${{ github.run_number }}.apk" | tee sig.txt
+            { echo '```'; grep -E "SHA-1|SHA-256" sig.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Upload APK (Actions > Artifacts)
         uses: actions/upload-artifact@v4
         with:
-          name: ZooAdmin-APK-${{ github.run_number }}
+          name: Zoo-APK-${{ github.run_number }}
           path: dist/*.apk
           retention-days: 30
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: zoo-admin-${{ github.run_number }}
-          name: Zoo Admin build ${{ github.run_number }}
+          tag_name: zoo-${{ github.run_number }}
+          name: Zoo build ${{ github.run_number }}
           body: |
-            Zoo Admin APK (package com.cwm.zooadmin) - build ${{ github.run_number }}
+            Zoo APK (package com.cwm.zoosocial) - build ${{ github.run_number }}
             Commit: ${{ github.sha }}
           files: dist/*.apk
 
@@ -235,6 +253,6 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: admin-build-log
+          name: zoo-build-log
           path: build.log
           if-no-files-found: ignore
