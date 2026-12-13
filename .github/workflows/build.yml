@@ -1,57 +1,240 @@
+# =====================================================================
+#  Build Zoo Admin APK   (file: .github/workflows/build_admin.yml)
+#  Source : zoo_admin_panel.zip  (repo ke root me) -> package com.cwm.zooadmin
+#  Output : GitHub Releases me  zoo-admin-N  naam se APK  +  Actions > Artifacts
+#  NOTE   : Admin panel ke paas poore database ka access hai - repo PRIVATE rakho.
+# =====================================================================
 name: Build Zoo Admin APK
+
 on:
-  workflow_dispatch:
+  workflow_dispatch:            # Actions tab > "Build Zoo Admin APK" > Run workflow
   push:
-    branches: [main]
     paths:
-      - "zoo_admin_panel.zip"
-      - ".github/workflows/build_admin.yml"
+      - 'zoo_admin_panel*.zip'
+      - 'zoo_admin/**'
+      - '.github/workflows/build_admin.yml'
+
 permissions:
-  contents: write
+  contents: write               # Release banane ke liye zaroori
+
+concurrency:
+  group: build-zoo-admin
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: '3.35.x'     # agar kabhi build toote to yahi line badalna
+  APP_LABEL: 'Zoo Admin'
+  APP_NAME: 'zooadmin'          # pubspec name (package = com.cwm.zooadmin)
+  APP_ORG: 'com.cwm'
+  APP_MODE: 'admin'
+  # Fixed signing key (debug-type) taaki har naya APK purane ke upar update ho sake.
+  ADMIN_KEYSTORE_B64: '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'
+
+defaults:
+  run:
+    shell: bash
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Prepare source (unzip + locate project)
+        run: |
+          shopt -s nullglob
+          zips=(zoo_admin_panel*.zip)
+          if [ ${#zips[@]} -gt 0 ]; then
+            ZIP=$(printf '%s\n' "${zips[@]}" | sort -V | tail -n1)
+            echo "Using $ZIP"
+            unzip -q -o "$ZIP"
+          else
+            echo "No zoo_admin_panel*.zip in repo root - using already extracted folders"
+          fi
+          PUB=$(grep -rl --include=pubspec.yaml "^name: ${APP_NAME}\s*$" . 2>/dev/null | grep -v '/android/' | head -n1 || true)
+          if [ -z "$PUB" ]; then
+            echo "::error::Admin project (pubspec name: ${APP_NAME}) not found. Repo root me zoo_admin_panel.zip upload karo."
+            exit 1
+          fi
+          APP_DIR=$(cd "$(dirname "$PUB")" && pwd)
+          echo "APP_DIR=$APP_DIR" >> "$GITHUB_ENV"
+          echo "Project : $APP_DIR"
+          ls "$APP_DIR"
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "21"
-      - uses: subosito/flutter-action@v2
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
         with:
           channel: stable
-      - name: Build Admin APK
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Flutter version
         run: |
-          unzip -q zoo_admin_panel.zip
-          flutter create --org com.cwm --project-name zooadmin --platforms android admin_app
-          cp -r zoo_admin/lib/* admin_app/lib/
-          cp zoo_admin/pubspec.yaml admin_app/pubspec.yaml
-          rm -rf admin_app/test
+          flutter --version
+          flutter config --no-analytics >/dev/null 2>&1 || true
+
+      - name: Create Android scaffold (package com.cwm.zooadmin)
+        run: |
+          flutter create --org "$APP_ORG" --project-name "$APP_NAME" --platforms=android --no-pub "$RUNNER_TEMP/scaffold"
+          mkdir -p "$APP_DIR/android"
+          cp -a "$RUNNER_TEMP/scaffold/android/." "$APP_DIR/android/"
+          grep -rn "applicationId\|namespace" "$APP_DIR/android/app/build.gradle"* || true
+
+      - name: flutter pub get
+        working-directory: ${{ env.APP_DIR }}
+        run: flutter pub get
+
+      - name: Force compileSdk 36 for all plugins (file_picker fix)
+        run: python3 "$APP_DIR/tool/fix_compile_sdk.py" "$APP_DIR/android"
+
+      - name: Permissions, minSdk, gradle tuning
+        run: |
           python3 - <<'PY'
-          import re
-          p = "admin_app/android/app/src/main/AndroidManifest.xml"
-          s = open(p).read()
-          s = s.replace("<application", '<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>\n    <application', 1)
-          s = re.sub(r'android:label="[^"]*"', 'android:label="Zoo Admin"', s, count=1)
-          open(p, "w").write(s)
+          import os, re, sys
+          from xml.dom import minidom
+
+          app = os.environ["APP_DIR"]
+          label = os.environ["APP_LABEL"]
+          mode = os.environ["APP_MODE"]          # zoo | admin
+          android = os.path.join(app, "android")
+          main = os.path.join(android, "app", "src", "main")
+
+
+          def rd(p):
+              with open(p, encoding="utf-8") as f:
+                  return f.read()
+
+
+          def wr(p, t):
+              with open(p, "w", encoding="utf-8") as f:
+                  f.write(t)
+
+
+          # ---------------------------------------------------------------- manifest
+          mp = os.path.join(main, "AndroidManifest.xml")
+          m = rd(mp)
+
+          names = ["INTERNET", "ACCESS_NETWORK_STATE"]
+          if mode == "zoo":
+              names += ["ACCESS_WIFI_STATE", "CHANGE_NETWORK_STATE", "CAMERA", "RECORD_AUDIO",
+                        "MODIFY_AUDIO_SETTINGS", "WAKE_LOCK", "VIBRATE", "BLUETOOTH_CONNECT",
+                        "POST_NOTIFICATIONS"]
+          lines = []
+          for n in names:
+              if ('android.permission.%s"' % n) not in m:
+                  lines.append('    <uses-permission android:name="android.permission.%s"/>' % n)
+          if mode == "zoo":
+              for n in ("BLUETOOTH", "BLUETOOTH_ADMIN"):
+                  if ('android.permission.%s"' % n) not in m:
+                      lines.append('    <uses-permission android:name="android.permission.%s" android:maxSdkVersion="30"/>' % n)
+              for f in ("android.hardware.camera", "android.hardware.camera.autofocus", "android.hardware.microphone"):
+                  if f not in m:
+                      lines.append('    <uses-feature android:name="%s" android:required="false"/>' % f)
+          if lines:
+              block = "\n".join(lines) + "\n"
+              m = re.sub(r"(<manifest[^>]*>)", lambda x: x.group(1) + "\n" + block, m, count=1)
+          m = re.sub(r'android:label="[^"]*"', 'android:label="%s"' % label, m, count=1)
+          wr(mp, m)
+          minidom.parse(mp)  # fails the build early if the manifest is not valid XML
+          print("[ok] manifest: %d lines added, label=%s" % (len(lines), label))
+
+          # ---------------------------------------------------------------- app gradle: minSdk 24
+          app_gradle = None
+          for n in ("build.gradle.kts", "build.gradle"):
+              p = os.path.join(android, "app", n)
+              if os.path.exists(p):
+                  app_gradle = p
+                  break
+          if not app_gradle:
+              sys.exit("ERROR: android/app/build.gradle(.kts) not found")
+          g = rd(app_gradle)
+          if app_gradle.endswith(".kts"):
+              g2, c = re.subn(r"(minSdk\s*=\s*)[^\n]+", r"\g<1>24", g)
+          else:
+              g2, c = re.subn(r"(minSdk(?:Version)?\s*=?\s*)[^\n]+", r"\g<1>24", g)
+          if c == 0:
+              sys.exit("ERROR: could not find minSdk line in " + app_gradle)
+          wr(app_gradle, g2)
+          print("[ok] minSdk = 24 (flutter_webrtc / record need 23+) in", app_gradle)
+
+          # ---------------------------------------------------------------- gradle.properties
+          gp = os.path.join(android, "gradle.properties")
+          props = rd(gp) if os.path.exists(gp) else ""
+          keep = [l for l in props.splitlines()
+                  if not l.startswith(("org.gradle.jvmargs", "kotlin.daemon.jvm.options",
+                                       "kotlin.jvm.target.validation.mode"))]
+          keep += [
+              "org.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g -XX:+HeapDumpOnOutOfMemoryError",
+              "kotlin.daemon.jvm.options=-Xmx1536m",
+              "kotlin.jvm.target.validation.mode=warning",
+              "android.useAndroidX=true",
+          ]
+          wr(gp, "\n".join(keep) + "\n")
+          print("[ok] gradle.properties tuned for the GitHub runner")
+
+          # ---------------------------------------------------------------- jitpack as last-resort repo
+          for n in ("build.gradle.kts", "build.gradle"):
+              p = os.path.join(android, n)
+              if os.path.exists(p):
+                  t = rd(p)
+                  if "jitpack.io" not in t and "mavenCentral()" in t:
+                      line = ('mavenCentral()\n        maven { url = uri("https://jitpack.io") }' if n.endswith(".kts")
+                              else "mavenCentral()\n        maven { url 'https://jitpack.io' }")
+                      t = t.replace("mavenCentral()", line, 1)
+                      wr(p, t)
+                      print("[ok] jitpack repo added")
+                  break
           PY
-          sed -i -E 's/minSdk = flutter\.minSdkVersion/minSdk = 23/; s/minSdkVersion flutter\.minSdkVersion/minSdkVersion 23/' admin_app/android/app/build.gradle*
-          mkdir -p ~/.gradle/init.d
-          cat > ~/.gradle/init.d/nolint.gradle <<'GRADLE_EOF'
-          allprojects {
-            tasks.whenTaskAdded { t ->
-              if (t.name.startsWith("lintVital") || t.name.startsWith("lintAnalyze") || t.name.startsWith("lintReport")) {
-                t.enabled = false
-              }
-            }
-          }
-          GRADLE_EOF
-          cd admin_app
-          flutter pub get
-          flutter build apk --release --no-shrink
-          cp build/app/outputs/flutter-apk/app-release.apk ../ZooAdmin.apk
-      - uses: softprops/action-gh-release@v2
+
+      - name: Install signing key
+        run: |
+          mkdir -p "$HOME/.android"
+          echo "$ADMIN_KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
+          keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android | grep -E "Alias|SHA1"
+
+      - name: Build release APK
+        working-directory: ${{ env.APP_DIR }}
+        run: |
+          set -o pipefail
+          flutter build apk --release --no-shrink 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
+
+      - name: Collect APK
+        run: |
+          APK="$APP_DIR/build/app/outputs/flutter-apk/app-release.apk"
+          test -f "$APK" || { echo "::error::APK nahi bani"; exit 1; }
+          mkdir -p dist
+          cp "$APK" "dist/ZooAdmin-${{ github.run_number }}.apk"
+          ls -lh dist
+
+      - name: Upload APK (Actions > Artifacts)
+        uses: actions/upload-artifact@v4
         with:
-          tag_name: admin-${{ github.run_number }}
-          name: Zoo Admin APK ${{ github.run_number }}
-          files: ZooAdmin.apk
+          name: ZooAdmin-APK-${{ github.run_number }}
+          path: dist/*.apk
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: zoo-admin-${{ github.run_number }}
+          name: Zoo Admin build ${{ github.run_number }}
+          body: |
+            Zoo Admin APK (package com.cwm.zooadmin) - build ${{ github.run_number }}
+            Commit: ${{ github.sha }}
+          files: dist/*.apk
+
+      - name: Upload build log (only on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: admin-build-log
+          path: build.log
+          if-no-files-found: ignore
