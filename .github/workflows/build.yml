@@ -9,7 +9,7 @@ on:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
 
     steps:
       - name: Checkout
@@ -30,20 +30,21 @@ jobs:
       - name: Flutter version
         run: flutter --version
 
-      # google-services.json is NOT kept in git. Store it as a secret:
-      #   base64 -w0 google-services.json  ->  secret GOOGLE_SERVICES_JSON
-      - name: Restore google-services.json
+      # Uses google-services.json committed at the repo root (keep the repo PRIVATE).
+      # If you prefer a secret, add GOOGLE_SERVICES_JSON (base64) and it takes priority.
+      - name: Prepare google-services.json
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           if [ -n "$GOOGLE_SERVICES_JSON" ]; then
             echo "$GOOGLE_SERVICES_JSON" | base64 -d > google-services.json
+            echo "Using google-services.json from secret"
           fi
-          test -s google-services.json || { echo "::error::google-services.json missing. Add the GOOGLE_SERVICES_JSON secret (base64) or commit the file to a PRIVATE repo."; exit 1; }
+          test -s google-services.json || { echo "::error::google-services.json not found at repo root. Commit it (private repo) or add the GOOGLE_SERVICES_JSON secret."; exit 1; }
+          python3 -c "import json;d=json.load(open('google-services.json'));print('project:',d['project_info']['project_id'],'| package:',d['client'][0]['client_info']['android_client_info']['package_name'])"
 
-      # Keep the SAME signing key on every build, otherwise the SHA-1 changes
-      # each run and Google sign-in breaks. Optional secret:
-      #   base64 -w0 ~/.android/debug.keystore  ->  secret DEBUG_KEYSTORE_BASE64
+      # Optional: keep the same signing key every build so the SHA-1 stays stable
+      # (needed for Google sign-in). Secret: base64 -w0 ~/.android/debug.keystore
       - name: Restore signing keystore (optional)
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
@@ -53,20 +54,26 @@ jobs:
             echo "$DEBUG_KEYSTORE_BASE64" | base64 -d > ~/.android/debug.keystore
             echo "Using keystore from secret"
           else
-            echo "::warning::No DEBUG_KEYSTORE_BASE64 secret: APK is signed with a temporary key, so Google sign-in will fail until you add one."
+            echo "::warning::No DEBUG_KEYSTORE_BASE64 secret: Google sign-in will not work in this APK (email login will)."
           fi
 
       - name: Generate android platform + patch Firebase
         run: |
+          # keep our own code safe from the template generator
+          mkdir -p /tmp/keep && cp -r lib pubspec.yaml /tmp/keep/
           flutter create --org com.cwm --project-name zoosocial --platforms=android .
+          rm -rf lib && cp -r /tmp/keep/lib lib && cp /tmp/keep/pubspec.yaml pubspec.yaml
+          rm -rf test
           mkdir -p android/app
           cp google-services.json android/app/google-services.json
           python3 tools/patch_android.py
+          echo "--- app gradle ---"
+          grep -n "google-services\|minSdk" android/app/build.gradle* || true
 
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Analyze (does not block the build)
+      - name: Analyze (informational, does not block)
         run: flutter analyze --no-fatal-infos --no-fatal-warnings || true
 
       - name: Build release APK
