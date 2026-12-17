@@ -1,240 +1,297 @@
 # =====================================================================
-#  Build Zoo Admin APK   (file: .github/workflows/build_admin.yml)
-#  Source : zoo_admin_panel.zip  (repo ke root me) -> package com.cwm.zooadmin
-#  Output : GitHub Releases me  zoo-admin-N  naam se APK  +  Actions > Artifacts
-#  NOTE   : Admin panel ke paas poore database ka access hai - repo PRIVATE rakho.
+#  Zoo - build the release APK on GitHub Actions
+#  Put this file at:  .github/workflows/build.yml
+#
+#  What it does
+#   1. Unzips the NEWEST  Zoo_PRO_v*.zip  from the repo root
+#      (or builds the checked-out folder if there is no zip).
+#   2. flutter create (android folder) -> apply the Zoo patches.
+#   3. Signs the APK with YOUR FIXED keystore, so the SHA-1 / SHA-256
+#      are the SAME on every build (Google Sign-In / Firebase keep working).
+#   4. Verifies the SHA-1 / SHA-256 of the finished APK and prints them.
+#   5. Publishes the APK to Releases as  build-N  (and as a run artifact).
+#
+#  Which keystore is used (first match wins)
+#   A) GitHub secrets  KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, (KEY_PASSWORD)
+#        -> use this if your REAL / main app key is a different .jks file.
+#   B) keystore/debug.keystore  (repo root, else the one inside the zip)
+#        alias androiddebugkey / password android
+#        SHA-1   7B:E7:5A:01:C5:2E:A3:D8:F3:93:94:80:56:63:4A:D9:DF:97:C2:7C
+#        SHA-256 B3:5A:3A:67:A2:E3:79:C2:BB:16:E6:C3:8A:5E:EC:C5:64:42:BA:8D:57:88:ED:95:B8:B0:90:E2:E5:6C:AC:25
+#
+#  Optional repo variable  EXPECTED_SHA1  (Settings > Secrets and variables >
+#  Actions > Variables): if set, the build FAILS when the APK's SHA-1 differs.
 # =====================================================================
-name: Build Zoo Admin APK
+name: Build Zoo APK
 
 on:
-  workflow_dispatch:            # Actions tab > "Build Zoo Admin APK" > Run workflow
   push:
-    paths:
-      - 'zoo_admin_panel*.zip'
-      - 'zoo_admin/**'
-      - '.github/workflows/build_admin.yml'
+    branches: [main, master]
+  workflow_dispatch:
 
 permissions:
-  contents: write               # Release banane ke liye zaroori
+  contents: write          # needed to create the GitHub Release
 
 concurrency:
-  group: build-zoo-admin
+  group: zoo-build-${{ github.ref }}
   cancel-in-progress: true
 
 env:
-  FLUTTER_VERSION: '3.35.x'     # agar kabhi build toote to yahi line badalna
-  APP_LABEL: 'Zoo Admin'
-  APP_NAME: 'zooadmin'          # pubspec name (package = com.cwm.zooadmin)
-  APP_ORG: 'com.cwm'
-  APP_MODE: 'admin'
-  # Fixed signing key (debug-type) taaki har naya APK purane ke upar update ho sake.
-  ADMIN_KEYSTORE_B64: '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'
-
-defaults:
-  run:
-    shell: bash
+  FLUTTER_VERSION: "3.35.7"
+  JAVA_VERSION: "17"
+  APP_LABEL: "Zoo"
+  PACKAGE_NAME: "com.cwm.zoosocial"
+  ZIP_NAME: ""                                  # empty = newest Zoo_PRO_v*.zip in the repo root
+  EXPECTED_SHA1: ${{ vars.EXPECTED_SHA1 }}      # optional (see above)
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Prepare source (unzip + locate project)
+      # ------------------------------------------------------------------
+      - name: Unzip app source and locate folders
         run: |
-          shopt -s nullglob
-          zips=(zoo_admin_panel*.zip)
-          if [ ${#zips[@]} -gt 0 ]; then
-            ZIP=$(printf '%s\n' "${zips[@]}" | sort -V | tail -n1)
-            echo "Using $ZIP"
-            unzip -q -o "$ZIP"
-          else
-            echo "No zoo_admin_panel*.zip in repo root - using already extracted folders"
-          fi
-          PUB=$(grep -rl --include=pubspec.yaml "^name: ${APP_NAME}\s*$" . 2>/dev/null | grep -v '/android/' | head -n1 || true)
-          if [ -z "$PUB" ]; then
-            echo "::error::Admin project (pubspec name: ${APP_NAME}) not found. Repo root me zoo_admin_panel.zip upload karo."
-            exit 1
-          fi
-          APP_DIR=$(cd "$(dirname "$PUB")" && pwd)
-          echo "APP_DIR=$APP_DIR" >> "$GITHUB_ENV"
-          echo "Project : $APP_DIR"
-          ls "$APP_DIR"
+          set -euo pipefail
+          WORK="$RUNNER_TEMP/zoo_src"
+          rm -rf "$WORK"; mkdir -p "$WORK"
 
-      - name: Set up Java 17
+          ZIP=""
+          if [ -n "$ZIP_NAME" ]; then
+            ZIP="$GITHUB_WORKSPACE/$ZIP_NAME"
+          else
+            ZIP="$(ls -1 "$GITHUB_WORKSPACE"/Zoo_PRO_v*.zip 2>/dev/null | sort -V | tail -n 1 || true)"
+          fi
+
+          if [ -n "$ZIP" ] && [ -f "$ZIP" ]; then
+            echo "Using zip: $(basename "$ZIP")"
+            unzip -q -o "$ZIP" -d "$WORK"
+          else
+            echo "No Zoo_PRO_v*.zip in the repo root - building the checked-out folder"
+            cp -a "$GITHUB_WORKSPACE/." "$WORK/"
+          fi
+
+          PUBSPEC="$(grep -rl --include=pubspec.yaml -E '^name:[[:space:]]*zoosocial' "$WORK" | head -n 1 || true)"
+          if [ -z "$PUBSPEC" ]; then echo "::error::pubspec.yaml (name: zoosocial) not found"; exit 1; fi
+          PROJECT_DIR="$(dirname "$PUBSPEC")"
+
+          TOOL="$(find "$WORK" -name apply_android_patch.py -path '*/tool/*' | head -n 1 || true)"
+          if [ -z "$TOOL" ]; then echo "::error::tool/apply_android_patch.py not found in the app source"; exit 1; fi
+          ROOT_DIR="$(dirname "$(dirname "$TOOL")")"
+
+          if [ ! -f "$ROOT_DIR/tool/apply_release_config.py" ]; then
+            echo "::error::tool/apply_release_config.py is missing - upload the newest Zoo_PRO zip (v11 or later)"; exit 1
+          fi
+
+          echo "WORK=$WORK"               >> "$GITHUB_ENV"
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "ROOT_DIR=$ROOT_DIR"       >> "$GITHUB_ENV"
+          echo "project: $PROJECT_DIR"
+          echo "root   : $ROOT_DIR"
+
+      # ------------------------------------------------------------------
+      - name: Choose signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "${KEYSTORE_BASE64:-}" ]; then
+            KS="$RUNNER_TEMP/zoo-main.jks"
+            echo "$KEYSTORE_BASE64" | base64 -d > "$KS"
+            PASS="${KEYSTORE_PASSWORD:-}"
+            ALIAS="${KEY_ALIAS:-}"
+            KPASS="${KEY_PASSWORD:-$PASS}"
+            SRC="GitHub secrets (KEYSTORE_BASE64)"
+            echo "::add-mask::$PASS"
+            echo "::add-mask::$KPASS"
+            if [ -z "$PASS" ] || [ -z "$ALIAS" ]; then
+              echo "::error::KEYSTORE_PASSWORD and KEY_ALIAS secrets are required together with KEYSTORE_BASE64"; exit 1
+            fi
+          else
+            KS=""
+            for c in "$GITHUB_WORKSPACE/keystore/debug.keystore" "$ROOT_DIR/keystore/debug.keystore"; do
+              if [ -f "$c" ]; then KS="$c"; break; fi
+            done
+            if [ -z "$KS" ]; then echo "::error::keystore/debug.keystore not found (and no KEYSTORE_BASE64 secret set)"; exit 1; fi
+            PASS="android"; ALIAS="androiddebugkey"; KPASS="android"
+            SRC="keystore/debug.keystore"
+          fi
+
+          # prove the keystore + alias + passwords really work BEFORE the long build
+          keytool -list -v -keystore "$KS" -storepass "$PASS" -alias "$ALIAS" > "$RUNNER_TEMP/ks_info.txt" \
+            || { echo "::error::cannot open keystore / alias / password - check the secrets"; exit 1; }
+          KS_SHA1="$(grep -m1 'SHA1:'   "$RUNNER_TEMP/ks_info.txt" | awk '{print $2}')"
+          KS_SHA256="$(grep -m1 'SHA256:' "$RUNNER_TEMP/ks_info.txt" | awk '{print $2}')"
+
+          {
+            echo "ZOO_KS_PATH=$KS"
+            echo "ZOO_KS_STORE_PASS=$PASS"
+            echo "ZOO_KS_ALIAS=$ALIAS"
+            echo "ZOO_KS_KEY_PASS=$KPASS"
+            echo "ZOO_APP_LABEL=$APP_LABEL"
+            echo "KS_SHA1=$KS_SHA1"
+            echo "KS_SHA256=$KS_SHA256"
+          } >> "$GITHUB_ENV"
+
+          echo "Keystore source : $SRC"
+          echo "Alias           : $ALIAS"
+          echo "SHA-1           : $KS_SHA1"
+          echo "SHA-256         : $KS_SHA256"
+
+      # ------------------------------------------------------------------
+      - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: ${{ env.JAVA_VERSION }}
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
           cache: true
 
       - name: Flutter version
-        run: |
-          flutter --version
-          flutter config --no-analytics >/dev/null 2>&1 || true
+        run: flutter --version
 
-      - name: Create Android scaffold (package com.cwm.zooadmin)
+      # ------------------------------------------------------------------
+      - name: Create android folder (keeps your lib / pubspec untouched)
         run: |
-          flutter create --org "$APP_ORG" --project-name "$APP_NAME" --platforms=android --no-pub "$RUNNER_TEMP/scaffold"
-          mkdir -p "$APP_DIR/android"
-          cp -a "$RUNNER_TEMP/scaffold/android/." "$APP_DIR/android/"
-          grep -rn "applicationId\|namespace" "$APP_DIR/android/app/build.gradle"* || true
+          set -euo pipefail
+          cd "$PROJECT_DIR"
+          BAK="$RUNNER_TEMP/zoo_bak"; rm -rf "$BAK"; mkdir -p "$BAK"
+          cp -a lib "$BAK/lib"
+          cp -a pubspec.yaml "$BAK/pubspec.yaml"
+          [ -d assets ] && cp -a assets "$BAK/assets" || true
+
+          flutter create --platforms=android --org com.cwm --project-name zoosocial .
+
+          # flutter create must never overwrite our own code
+          rm -rf lib && cp -a "$BAK/lib" lib
+          cp -a "$BAK/pubspec.yaml" pubspec.yaml
+          if [ -d "$BAK/assets" ]; then cp -a "$BAK/assets/." assets/; fi
+          rm -f test/widget_test.dart
+
+          # applicationId must match google-services.json
+          GRADLE="android/app/build.gradle.kts"; [ -f "$GRADLE" ] || GRADLE="android/app/build.gradle"
+          grep -q "$PACKAGE_NAME" "$GRADLE" || { echo "::error::applicationId is not $PACKAGE_NAME in $GRADLE"; exit 1; }
+          echo "applicationId OK: $PACKAGE_NAME"
 
       - name: flutter pub get
-        working-directory: ${{ env.APP_DIR }}
-        run: flutter pub get
-
-      - name: Force compileSdk 36 for all plugins (file_picker fix)
-        run: python3 "$APP_DIR/tool/fix_compile_sdk.py" "$APP_DIR/android"
-
-      - name: Permissions, minSdk, gradle tuning
         run: |
-          python3 - <<'PY'
-          import os, re, sys
-          from xml.dom import minidom
+          cd "$PROJECT_DIR"
+          flutter pub get
 
-          app = os.environ["APP_DIR"]
-          label = os.environ["APP_LABEL"]
-          mode = os.environ["APP_MODE"]          # zoo | admin
-          android = os.path.join(app, "android")
-          main = os.path.join(android, "app", "src", "main")
-
-
-          def rd(p):
-              with open(p, encoding="utf-8") as f:
-                  return f.read()
-
-
-          def wr(p, t):
-              with open(p, "w", encoding="utf-8") as f:
-                  f.write(t)
-
-
-          # ---------------------------------------------------------------- manifest
-          mp = os.path.join(main, "AndroidManifest.xml")
-          m = rd(mp)
-
-          names = ["INTERNET", "ACCESS_NETWORK_STATE"]
-          if mode == "zoo":
-              names += ["ACCESS_WIFI_STATE", "CHANGE_NETWORK_STATE", "CAMERA", "RECORD_AUDIO",
-                        "MODIFY_AUDIO_SETTINGS", "WAKE_LOCK", "VIBRATE", "BLUETOOTH_CONNECT",
-                        "POST_NOTIFICATIONS"]
-          lines = []
-          for n in names:
-              if ('android.permission.%s"' % n) not in m:
-                  lines.append('    <uses-permission android:name="android.permission.%s"/>' % n)
-          if mode == "zoo":
-              for n in ("BLUETOOTH", "BLUETOOTH_ADMIN"):
-                  if ('android.permission.%s"' % n) not in m:
-                      lines.append('    <uses-permission android:name="android.permission.%s" android:maxSdkVersion="30"/>' % n)
-              for f in ("android.hardware.camera", "android.hardware.camera.autofocus", "android.hardware.microphone"):
-                  if f not in m:
-                      lines.append('    <uses-feature android:name="%s" android:required="false"/>' % f)
-          if lines:
-              block = "\n".join(lines) + "\n"
-              m = re.sub(r"(<manifest[^>]*>)", lambda x: x.group(1) + "\n" + block, m, count=1)
-          m = re.sub(r'android:label="[^"]*"', 'android:label="%s"' % label, m, count=1)
-          wr(mp, m)
-          minidom.parse(mp)  # fails the build early if the manifest is not valid XML
-          print("[ok] manifest: %d lines added, label=%s" % (len(lines), label))
-
-          # ---------------------------------------------------------------- app gradle: minSdk 24
-          app_gradle = None
-          for n in ("build.gradle.kts", "build.gradle"):
-              p = os.path.join(android, "app", n)
-              if os.path.exists(p):
-                  app_gradle = p
-                  break
-          if not app_gradle:
-              sys.exit("ERROR: android/app/build.gradle(.kts) not found")
-          g = rd(app_gradle)
-          if app_gradle.endswith(".kts"):
-              g2, c = re.subn(r"(minSdk\s*=\s*)[^\n]+", r"\g<1>24", g)
-          else:
-              g2, c = re.subn(r"(minSdk(?:Version)?\s*=?\s*)[^\n]+", r"\g<1>24", g)
-          if c == 0:
-              sys.exit("ERROR: could not find minSdk line in " + app_gradle)
-          wr(app_gradle, g2)
-          print("[ok] minSdk = 24 (flutter_webrtc / record need 23+) in", app_gradle)
-
-          # ---------------------------------------------------------------- gradle.properties
-          gp = os.path.join(android, "gradle.properties")
-          props = rd(gp) if os.path.exists(gp) else ""
-          keep = [l for l in props.splitlines()
-                  if not l.startswith(("org.gradle.jvmargs", "kotlin.daemon.jvm.options",
-                                       "kotlin.jvm.target.validation.mode"))]
-          keep += [
-              "org.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g -XX:+HeapDumpOnOutOfMemoryError",
-              "kotlin.daemon.jvm.options=-Xmx1536m",
-              "kotlin.jvm.target.validation.mode=warning",
-              "android.useAndroidX=true",
-          ]
-          wr(gp, "\n".join(keep) + "\n")
-          print("[ok] gradle.properties tuned for the GitHub runner")
-
-          # ---------------------------------------------------------------- jitpack as last-resort repo
-          for n in ("build.gradle.kts", "build.gradle"):
-              p = os.path.join(android, n)
-              if os.path.exists(p):
-                  t = rd(p)
-                  if "jitpack.io" not in t and "mavenCentral()" in t:
-                      line = ('mavenCentral()\n        maven { url = uri("https://jitpack.io") }' if n.endswith(".kts")
-                              else "mavenCentral()\n        maven { url 'https://jitpack.io' }")
-                      t = t.replace("mavenCentral()", line, 1)
-                      wr(p, t)
-                      print("[ok] jitpack repo added")
-                  break
-          PY
-
-      - name: Install signing key
+      - name: Generate launcher icons
         run: |
-          mkdir -p "$HOME/.android"
-          echo "$ADMIN_KEYSTORE_B64" | base64 -d > "$HOME/.android/debug.keystore"
-          keytool -list -v -keystore "$HOME/.android/debug.keystore" -storepass android | grep -E "Alias|SHA1"
+          cd "$PROJECT_DIR"
+          dart run flutter_launcher_icons
 
+      # ------------------------------------------------------------------
+      - name: Zoo android patch (notifications, icons, google-services)
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_DIR"
+          python3 "$ROOT_DIR/tool/apply_android_patch.py" android
+
+          # a google-services.json in the REPO ROOT wins over the one in the zip
+          if [ -f "$GITHUB_WORKSPACE/google-services.json" ]; then
+            cp "$GITHUB_WORKSPACE/google-services.json" android/app/google-services.json
+            echo "google-services.json: using the one from the repo root"
+          fi
+          if [ ! -f android/app/google-services.json ]; then
+            echo "::error::android/app/google-services.json is missing"; exit 1
+          fi
+          grep -q "\"package_name\": *\"$PACKAGE_NAME\"" android/app/google-services.json \
+            || { echo "::error::google-services.json has no client for $PACKAGE_NAME"; exit 1; }
+
+      - name: Force compileSdk 36 on all plugins
+        run: |
+          cd "$PROJECT_DIR"
+          python3 "$ROOT_DIR/tool/fix_compile_sdk.py" android
+
+      - name: Release config (fixed signing key, R8 rules, permissions, minSdk)
+        run: |
+          cd "$PROJECT_DIR"
+          python3 "$ROOT_DIR/tool/apply_release_config.py" android
+
+      # ------------------------------------------------------------------
       - name: Build release APK
-        working-directory: ${{ env.APP_DIR }}
         run: |
-          set -o pipefail
-          flutter build apk --release --no-shrink 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
+          cd "$PROJECT_DIR"
+          flutter build apk --release --no-tree-shake-icons
 
-      - name: Collect APK
+      # ------------------------------------------------------------------
+      - name: Verify APK signature (SHA-1 / SHA-256)
         run: |
-          APK="$APP_DIR/build/app/outputs/flutter-apk/app-release.apk"
-          test -f "$APK" || { echo "::error::APK nahi bani"; exit 1; }
-          mkdir -p dist
-          cp "$APK" "dist/ZooAdmin-${{ github.run_number }}.apk"
-          ls -lh dist
+          set -euo pipefail
+          cd "$PROJECT_DIR"
+          APK="build/app/outputs/flutter-apk/app-release.apk"
+          [ -f "$APK" ] || { echo "::error::APK not found: $APK"; exit 1; }
 
-      - name: Upload APK (Actions > Artifacts)
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)"
+          "$APKSIGNER" verify --print-certs "$APK" | tee "$RUNNER_TEMP/apk_certs.txt"
+
+          colon() { echo "$1" | tr 'a-f' 'A-F' | sed 's/../&:/g; s/:$//'; }
+          APK_SHA1="$(colon "$(grep -m1 'certificate SHA-1 digest'   "$RUNNER_TEMP/apk_certs.txt" | awk '{print $NF}')")"
+          APK_SHA256="$(colon "$(grep -m1 'certificate SHA-256 digest' "$RUNNER_TEMP/apk_certs.txt" | awk '{print $NF}')")"
+
+          echo "APK SHA-1   : $APK_SHA1"
+          echo "APK SHA-256 : $APK_SHA256"
+
+          if [ "$APK_SHA1" != "$KS_SHA1" ] || [ "$APK_SHA256" != "$KS_SHA256" ]; then
+            echo "::error::APK is NOT signed with the chosen keystore (expected SHA-1 $KS_SHA1)"; exit 1
+          fi
+          if [ -n "${EXPECTED_SHA1:-}" ]; then
+            EXP="$(echo "$EXPECTED_SHA1" | tr 'a-f' 'A-F')"
+            if [ "$APK_SHA1" != "$EXP" ]; then
+              echo "::error::SHA-1 mismatch. APK=$APK_SHA1  EXPECTED_SHA1=$EXP"; exit 1
+            fi
+            echo "EXPECTED_SHA1 matches."
+          fi
+
+          {
+            echo "### Zoo APK signing"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| SHA-1 | \`$APK_SHA1\` |"
+            echo "| SHA-256 | \`$APK_SHA256\` |"
+            echo ""
+            echo "Add both to Firebase console > Project settings > Your apps > com.cwm.zoosocial (once)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          OUT="$RUNNER_TEMP/out"; mkdir -p "$OUT"
+          cp "$APK" "$OUT/Zoo-build-${{ github.run_number }}.apk"
+          echo "APK_OUT=$OUT/Zoo-build-${{ github.run_number }}.apk" >> "$GITHUB_ENV"
+
+      # ------------------------------------------------------------------
+      - name: Upload APK (workflow artifact)
         uses: actions/upload-artifact@v4
         with:
-          name: ZooAdmin-APK-${{ github.run_number }}
-          path: dist/*.apk
+          name: Zoo-build-${{ github.run_number }}
+          path: ${{ env.APK_OUT }}
+          if-no-files-found: error
           retention-days: 30
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: zoo-admin-${{ github.run_number }}
-          name: Zoo Admin build ${{ github.run_number }}
-          body: |
-            Zoo Admin APK (package com.cwm.zooadmin) - build ${{ github.run_number }}
-            Commit: ${{ github.sha }}
-          files: dist/*.apk
-
-      - name: Upload build log (only on failure)
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: admin-build-log
-          path: build.log
-          if-no-files-found: ignore
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="build-${{ github.run_number }}"
+          gh release delete "$TAG" --yes --cleanup-tag >/dev/null 2>&1 || true
+          gh release create "$TAG" "$APK_OUT" \
+            --target "$GITHUB_SHA" \
+            --title "Zoo $TAG" \
+            --notes "Signed release APK.
+          SHA-1: $KS_SHA1
+          SHA-256: $KS_SHA256"
