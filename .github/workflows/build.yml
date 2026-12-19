@@ -43,6 +43,7 @@ env:
   PACKAGE_NAME: "com.cwm.zoo"
   ZIP_NAME: ""                                  # empty = newest Zoo_PRO_v*.zip in the repo root
   EXPECTED_SHA1: ${{ vars.EXPECTED_SHA1 }}      # optional (see above)
+  ZOO_TEST_ADS: ${{ vars.ZOO_TEST_ADS }}        # optional: set to true to build with Google TEST ads (to check the ads plumbing)
 
 jobs:
   build:
@@ -172,7 +173,7 @@ jobs:
           cp -a pubspec.yaml "$BAK/pubspec.yaml"
           [ -d assets ] && cp -a assets "$BAK/assets" || true
 
-          flutter create --platforms=android --org com.cwm --project-name zoosocial .
+          flutter create --platforms=android --org com.cwm --project-name zoo .
 
           # flutter create must never overwrite our own code
           rm -rf lib && cp -a "$BAK/lib" lib
@@ -182,7 +183,11 @@ jobs:
 
           # applicationId must match google-services.json
           GRADLE="android/app/build.gradle.kts"; [ -f "$GRADLE" ] || GRADLE="android/app/build.gradle"
-          grep -q "$PACKAGE_NAME" "$GRADLE" || { echo "::error::applicationId is not $PACKAGE_NAME in $GRADLE"; exit 1; }
+          # force it (an old android folder / old flutter create could have left com.cwm.zoosocial),
+          # then check for an EXACT match (plain grep also matched com.cwm.zoosocial because it contains com.cwm.zoo)
+          sed -i -E "s/applicationId[[:space:]]*=[[:space:]]*\"[^\"]*\"/applicationId = \"$PACKAGE_NAME\"/; s/applicationId[[:space:]]+\"[^\"]*\"/applicationId \"$PACKAGE_NAME\"/" "$GRADLE"
+          grep -n "applicationId" "$GRADLE"
+          grep -Eq "applicationId[[:space:]=]+\"$PACKAGE_NAME\"" "$GRADLE" || { echo "::error::applicationId is not exactly $PACKAGE_NAME in $GRADLE"; exit 1; }
           echo "applicationId OK: $PACKAGE_NAME"
 
       - name: flutter pub get
@@ -227,7 +232,11 @@ jobs:
       - name: Build release APK
         run: |
           cd "$PROJECT_DIR"
-          flutter build apk --release --no-tree-shake-icons
+          if [ "${ZOO_TEST_ADS:-}" = "true" ]; then
+            flutter build apk --release --no-tree-shake-icons --dart-define=ZOO_TEST_ADS=true
+          else
+            flutter build apk --release --no-tree-shake-icons
+          fi
 
       # ------------------------------------------------------------------
       - name: Verify APK signature (SHA-1 / SHA-256)
@@ -266,7 +275,7 @@ jobs:
             echo "| SHA-1 | \`$APK_SHA1\` |"
             echo "| SHA-256 | \`$APK_SHA256\` |"
             echo ""
-            echo "Add both to Firebase console > Project settings > Your apps > com.cwm.zoosocial (once)."
+            echo "Add both to Firebase console > Project settings > Your apps > com.cwm.zoo (once)."
           } >> "$GITHUB_STEP_SUMMARY"
 
           OUT="$RUNNER_TEMP/out"; mkdir -p "$OUT"
