@@ -40,7 +40,7 @@ env:
   FLUTTER_VERSION: "3.35.7"
   JAVA_VERSION: "17"
   APP_LABEL: "Zoo"
-  PACKAGE_NAME: "com.cwm.zoosocial"
+  PACKAGE_NAME: "com.cwm.zoo"
   ZIP_NAME: ""                                  # empty = newest Zoo_PRO_v*.zip in the repo root
   EXPECTED_SHA1: ${{ vars.EXPECTED_SHA1 }}      # optional (see above)
 
